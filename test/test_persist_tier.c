@@ -3118,10 +3118,10 @@ static void golden_records(golden_record_t out[GOLDEN_RECORDS]) {
   TEST_ASSERT_EQUAL(FR_OK, fr_tagged_decode_native_id(millis, &n));
   {
     const golden_record_t records[GOLDEN_RECORDS] = {
-        /* CODE: id, 7 instruction bytes (format 2, header 3, arity 1,
+        /* CODE: id, 7 instruction bytes (format 3, header 3, arity 1,
          * LOAD_SLOT of `old`, RETURN), then the name tail "n". */
-        {{1, GOLDEN_U16(c0), 7, 0, 2, 3, 1, FR_OP_LOAD_SLOT,
-          GOLDEN_U16(s + 4u), FR_OP_RETURN, 2, 0, 'n', 0},
+        {{1, GOLDEN_U16(c0), 7, 0, 3, 3, 1,
+          FR_OP_LOAD_SLOT, GOLDEN_U16(s + 4u), FR_OP_RETURN, 2, 0, 'n', 0},
          16},
         /* BUFFER 0: capacity 8, contents "hi". */
         {{10, 0, 0, 8, 0, 2, 0, 'h', 'i'}, 9},
@@ -3397,22 +3397,25 @@ static void test_golden_payload_6_refusals(void) {
   c0 = s_runtime.code.base_image_count;
   {
     /* CODE records that a field change cannot make. */
-    const uint8_t header_above_length[] = {1, GOLDEN_U16(c0), 3, 0, 2, 4, 1,
-                                           0, 0};
+    const uint8_t header_above_length[] = {
+        1, GOLDEN_U16(c0), 3, 0, FR_INSTRUCTION_FORMAT_VERSION, 4, 1, 0, 0};
     const uint8_t too_many_locals[] = {
-        1, GOLDEN_U16(c0), 8, 0, 2, 4, 1, FR_PROFILE_MAX_STACK_DEPTH,
-        FR_OP_LOAD_SLOT, GOLDEN_U16(s + 4u), FR_OP_RETURN, 2, 0, 'n', 0};
+        1, GOLDEN_U16(c0), 8, 0, FR_INSTRUCTION_FORMAT_VERSION, 4, 1,
+        FR_PROFILE_MAX_STACK_DEPTH, FR_OP_LOAD_SLOT, GOLDEN_U16(s + 4u),
+        FR_OP_RETURN, 2, 0, 'n', 0};
     /* The instructions end after one of the two bytes of the slot. */
-    const uint8_t cut_operand[] = {1, GOLDEN_U16(c0), 5, 0, 2, 3, 1,
+    const uint8_t cut_operand[] = {1, GOLDEN_U16(c0), 5, 0,
+                                   FR_INSTRUCTION_FORMAT_VERSION, 3, 1,
                                    FR_OP_LOAD_SLOT,
                                    (uint8_t)((s + 4u) & 0xffu), 2, 0, 'n', 0};
     const uint8_t pushes_itself[] = {
-        1, GOLDEN_U16(c0), 10, 0, 2, 3, 1, FR_OP_PUSH_CODE_ID,
-        GOLDEN_U16(c0), FR_OP_LOAD_SLOT, GOLDEN_U16(s + 4u), FR_OP_RETURN, 2, 0,
-        'n', 0};
+        1, GOLDEN_U16(c0), 10, 0, FR_INSTRUCTION_FORMAT_VERSION, 3, 1,
+        FR_OP_PUSH_CODE_ID, GOLDEN_U16(c0), FR_OP_LOAD_SLOT, GOLDEN_U16(s + 4u),
+        FR_OP_RETURN, 2, 0, 'n', 0};
     const uint8_t pushes_a_buffer[] = {
-        1, GOLDEN_U16(c0), 10, 0, 2, 3, 1, FR_OP_PUSH_OBJECT_ID, 0, 0,
-        FR_OP_LOAD_SLOT, GOLDEN_U16(s + 4u), FR_OP_RETURN, 2, 0, 'n', 0};
+        1, GOLDEN_U16(c0), 10, 0, FR_INSTRUCTION_FORMAT_VERSION, 3, 1,
+        FR_OP_PUSH_OBJECT_ID, 0, 0, FR_OP_LOAD_SLOT, GOLDEN_U16(s + 4u),
+        FR_OP_RETURN, 2, 0, 'n', 0};
     const golden_case_t cases[] = {
         /* The end record and the tags. */
         {"another tag", FR_ERR_CORRUPT, {GOLDEN_SET(GOLDEN_END, 0, 1, 0x0b)}},
@@ -3438,8 +3441,10 @@ static void test_golden_payload_6_refusals(void) {
         /* CODE, phase D. */
         {"a code id past the table", FR_ERR_CORRUPT,
          {GOLDEN_SET(GOLDEN_CODE, 1, 2, 0xffff)}},
-        {"instruction format 3", FR_ERR_UNSUPPORTED,
-         {GOLDEN_SET(GOLDEN_CODE, 5, 1, 3)}},
+        {"instruction format 2", FR_ERR_UNSUPPORTED,
+         {GOLDEN_SET(GOLDEN_CODE, 5, 1, 2)}},
+        {"instruction format 4", FR_ERR_UNSUPPORTED,
+         {GOLDEN_SET(GOLDEN_CODE, 5, 1, 4)}},
         {"header size 1", FR_ERR_INVALID, {GOLDEN_SET(GOLDEN_CODE, 6, 1, 1)}},
         {"header size 5", FR_ERR_INVALID, {GOLDEN_SET(GOLDEN_CODE, 6, 1, 5)}},
         {"header size above the length", FR_ERR_INVALID,
@@ -3669,7 +3674,7 @@ static void test_golden_payload_6_structure_refusals(void) {
   extra[used++] = (uint8_t)((s_runtime.code.base_image_count + 1u) >> 8);
   extra[used++] = (uint8_t)((FR_PROFILE_MAX_INSTRUCTION_BYTES + 1u) & 0xffu);
   extra[used++] = (uint8_t)((FR_PROFILE_MAX_INSTRUCTION_BYTES + 1u) >> 8);
-  extra[used++] = 2;
+  extra[used++] = FR_INSTRUCTION_FORMAT_VERSION;
   extra[used++] = 2;
   memset(&extra[used], FR_OP_RETURN, FR_PROFILE_MAX_INSTRUCTION_BYTES - 1u);
   used = (uint16_t)(used + FR_PROFILE_MAX_INSTRUCTION_BYTES - 1u);

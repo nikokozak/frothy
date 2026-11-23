@@ -1099,9 +1099,9 @@ typedef char fr_vm_add_int_partition_must_fit_int64_sum[
     ((int64_t)FR_TAGGED_INT_MAX + (int64_t)FR_TAGGED_INT_MAX <= INT64_MAX)
         ? 1 : -1];
 
-/* Same wide-temp discipline as fr_vm_add_int for sub/mul/div. The mul case
- * has the tightest constraint: the product of the partition extremes must
- * fit int64_t before the range check decides. */
+/* Same wide-temp discipline as fr_vm_add_int for sub/mul/div and checked
+ * bitwise shifts. The mul case has the tightest constraint: the product of the
+ * partition extremes must fit int64_t before the range check decides. */
 typedef char fr_vm_arith_int_partition_product_must_fit_int64[
     ((int64_t)FR_TAGGED_INT_MAX * (int64_t)FR_TAGGED_INT_MAX <= INT64_MAX &&
      -(int64_t)FR_TAGGED_INT_MIN * -(int64_t)FR_TAGGED_INT_MIN <= INT64_MAX)
@@ -1157,6 +1157,30 @@ static fr_err_t fr_vm_arith_int(fr_runtime_t *runtime, fr_vm_state_t *state,
     }
     result = (int64_t)lhs / (int64_t)rhs;
     break;
+  case FR_OP_BIT_AND:
+    result = (int64_t)(lhs & rhs);
+    break;
+  case FR_OP_BIT_OR:
+    result = (int64_t)(lhs | rhs);
+    break;
+  case FR_OP_BIT_XOR:
+    result = (int64_t)(lhs ^ rhs);
+    break;
+  case FR_OP_BIT_SHL:
+    if (rhs < 0 || rhs >= 31) {
+      fr_vm_note_value_rejection(runtime, rhs_tagged);
+      return FR_ERR_DOMAIN;
+    }
+    result = (int64_t)lhs * (INT64_C(1) << rhs);
+    break;
+  case FR_OP_BIT_SHR:
+    if (rhs < 0 || rhs >= 31) {
+      fr_vm_note_value_rejection(runtime, rhs_tagged);
+      return FR_ERR_DOMAIN;
+    }
+    result = lhs >= 0 ? (int64_t)(lhs >> rhs)
+                      : (int64_t)(-1 - ((-1 - lhs) >> rhs));
+    break;
   default:
     return FR_ERR_INVALID;
   }
@@ -1169,6 +1193,18 @@ static fr_err_t fr_vm_arith_int(fr_runtime_t *runtime, fr_vm_state_t *state,
 
   state->ip += 1;
   return fr_vm_push(runtime, state, lhs_tagged);
+}
+
+static fr_err_t fr_vm_bit_not_int(fr_runtime_t *runtime, fr_vm_state_t *state) {
+  fr_tagged_t operand_tagged = 0;
+  fr_int_t operand = 0;
+
+  FR_TRY(fr_vm_pop(runtime, state, &operand_tagged));
+  FR_TRY(fr_vm_decode_int(runtime, operand_tagged, &operand));
+  FR_TRY(fr_tagged_encode_int(-1 - operand, &operand_tagged));
+
+  state->ip += 1;
+  return fr_vm_push(runtime, state, operand_tagged);
 }
 
 static fr_err_t fr_vm_compare_int(fr_runtime_t *runtime, fr_vm_state_t *state,
@@ -2237,7 +2273,14 @@ static fr_err_t fr_vm_reader_step(fr_runtime_t *runtime,
   case FR_OP_SUB_INT:
   case FR_OP_MUL_INT:
   case FR_OP_DIV_INT:
+  case FR_OP_BIT_AND:
+  case FR_OP_BIT_OR:
+  case FR_OP_BIT_XOR:
+  case FR_OP_BIT_SHL:
+  case FR_OP_BIT_SHR:
     return fr_vm_arith_int(runtime, state, op);
+  case FR_OP_BIT_NOT:
+    return fr_vm_bit_not_int(runtime, state);
   case FR_OP_LT_INT:
   case FR_OP_GT_INT:
   case FR_OP_LE_INT:
@@ -2354,8 +2397,15 @@ static fr_err_t fr_vm_step(fr_runtime_t *runtime,
   case FR_OP_SUB_INT:
   case FR_OP_MUL_INT:
   case FR_OP_DIV_INT:
+  case FR_OP_BIT_AND:
+  case FR_OP_BIT_OR:
+  case FR_OP_BIT_XOR:
+  case FR_OP_BIT_SHL:
+  case FR_OP_BIT_SHR:
     return fr_vm_arith_int(runtime, state,
                            (fr_opcode_t)view->bytes[state->ip]);
+  case FR_OP_BIT_NOT:
+    return fr_vm_bit_not_int(runtime, state);
   case FR_OP_LT_INT:
   case FR_OP_GT_INT:
   case FR_OP_LE_INT:

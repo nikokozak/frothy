@@ -19115,6 +19115,218 @@ static void test_event_dispatch_call_depth(void) {
 }
 #endif
 
+#if FR_FEATURE_COMPILER && FR_BASE_IMAGE_INCLUDE_SYMBOLS &&                      \
+    FR_PROFILE_MAX_OVERLAY_NAMES >= 6
+static void test_bitwise_operators(void) {
+  fr_runtime_t runtime;
+  char out[1024];
+  char long_tilde[FR_PARSE_MAX_EXPR_NODES + 4];
+  char long_not[(FR_PARSE_MAX_EXPR_NODES + 2) * 4 + 4];
+
+#if FR_FEATURE_PERSISTENCE
+  fr_platform_persist_clear();
+#endif
+  CHECK("bitwise base", fr_base_image_install(&runtime) == FR_OK);
+
+  CHECK("bitwise and/or/xor/not values and range closure",
+        fr_repl_eval_line(&runtime, "0xFF & 0x0F", out, sizeof(out)) == FR_OK &&
+            strcmp(out, "15\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "0xF0 | 0x05", out, sizeof(out)) ==
+                FR_OK &&
+            strcmp(out, "245\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "0xFF ^ 0x0F", out, sizeof(out)) ==
+                FR_OK &&
+            strcmp(out, "240\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "~0", out, sizeof(out)) == FR_OK &&
+            strcmp(out, "-1\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "~-1073741824", out, sizeof(out)) ==
+                FR_OK &&
+            strcmp(out, "1073741823\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "~1073741823", out, sizeof(out)) ==
+                FR_OK &&
+            strcmp(out, "-1073741824\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "-1073741824 ^ 1073741823", out,
+                              sizeof(out)) == FR_OK &&
+            strcmp(out, "-1\nok\n") == 0);
+
+  CHECK("bitwise negative literals after operators",
+        fr_repl_eval_line(&runtime, "~-5", out, sizeof(out)) == FR_OK &&
+            strcmp(out, "4\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "~ -5", out, sizeof(out)) == FR_OK &&
+            strcmp(out, "4\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "7&-2", out, sizeof(out)) == FR_OK &&
+            strcmp(out, "6\nok\n") == 0);
+
+  CHECK("bitwise shifts, bounds, and signed overflow",
+        fr_repl_eval_line(&runtime, "1 << 29", out, sizeof(out)) == FR_OK &&
+            strcmp(out, "536870912\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "-1 << 30", out, sizeof(out)) ==
+                FR_OK &&
+            strcmp(out, "-1073741824\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "-3 >> 1", out, sizeof(out)) == FR_OK &&
+            strcmp(out, "-2\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "-1073741824 >> 30", out,
+                              sizeof(out)) == FR_OK &&
+            strcmp(out, "-1\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "1<<2<<3", out, sizeof(out)) == FR_OK &&
+            strcmp(out, "32\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "64>>2>>1", out, sizeof(out)) ==
+                FR_OK &&
+            strcmp(out, "8\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "1 << 30", out, sizeof(out)) ==
+                FR_ERR_RANGE &&
+            strstr(out, "out of range (1)") != NULL &&
+            fr_repl_eval_line(&runtime, "-2 << 30", out, sizeof(out)) ==
+                FR_ERR_RANGE &&
+            fr_repl_eval_line(&runtime, "1 << -1", out, sizeof(out)) ==
+                FR_ERR_DOMAIN &&
+            strstr(out, "bad value") != NULL &&
+            fr_repl_eval_line(&runtime, "1 << 31", out, sizeof(out)) ==
+                FR_ERR_DOMAIN &&
+            fr_repl_eval_line(&runtime, "1 >> -1", out, sizeof(out)) ==
+                FR_ERR_DOMAIN &&
+            fr_repl_eval_line(&runtime, "1 >> 31", out, sizeof(out)) ==
+                FR_ERR_DOMAIN);
+
+  CHECK("bitwise precedence, comparison grouping, and ~ before next call",
+        fr_repl_eval_line(&runtime, "1 + 2 * 3 << 1 & 15 ^ 3 | 16", out,
+                          sizeof(out)) == FR_OK &&
+            strcmp(out, "29\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "~1 & 3", out, sizeof(out)) == FR_OK &&
+            strcmp(out, "2\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "6 & 2 = 2", out, sizeof(out)) ==
+                FR_OK &&
+            strcmp(out, "true\nok\n") == 0 &&
+            fr_repl_eval_line(&runtime, "to add10 with n [ n + 10 ]", out,
+                              sizeof(out)) == FR_OK &&
+            fr_repl_eval_line(&runtime, "to sum2 with a, b [ a + b ]", out,
+                              sizeof(out)) == FR_OK &&
+            fr_repl_eval_line(&runtime, "add10: 3 & ~sum2: 1, 2", out,
+                              sizeof(out)) == FR_OK &&
+            strcmp(out, "12\nok\n") == 0);
+
+  CHECK("bitwise rejects non-integer operands and missing colon before ~",
+        fr_repl_eval_line(&runtime, "true & 1", out, sizeof(out)) ==
+                FR_ERR_TYPE &&
+            fr_repl_eval_line(&runtime, "~false", out, sizeof(out)) ==
+                FR_ERR_TYPE &&
+            fr_repl_eval_line(&runtime, "wait ~5", out, sizeof(out)) ==
+                FR_ERR_INVALID &&
+            strstr(out, "expected ':'") != NULL);
+
+  memset(long_tilde, '~', FR_PARSE_MAX_EXPR_NODES - 1u);
+  long_tilde[FR_PARSE_MAX_EXPR_NODES - 1u] = '0';
+  long_tilde[FR_PARSE_MAX_EXPR_NODES] = '\0';
+  CHECK("iterative prefix ~ compiles max node chain",
+        fr_repl_eval_line(&runtime, long_tilde, out, sizeof(out)) == FR_OK);
+
+  memset(long_tilde, '~', FR_PARSE_MAX_EXPR_NODES + 1u);
+  long_tilde[FR_PARSE_MAX_EXPR_NODES + 1u] = '1';
+  long_tilde[FR_PARSE_MAX_EXPR_NODES + 2u] = '\0';
+  {
+    size_t pos = 0;
+    for (uint16_t i = 0; i < FR_PARSE_MAX_EXPR_NODES + 1u; i++) {
+      memcpy(&long_not[pos], "not ", 4);
+      pos += 4;
+    }
+    long_not[pos++] = '1';
+    long_not[pos] = '\0';
+  }
+  CHECK("iterative prefix ~ and not stop cleanly at node capacity",
+        fr_repl_eval_line(&runtime, long_tilde, out, sizeof(out)) ==
+                FR_ERR_CAPACITY &&
+            fr_repl_eval_line(&runtime, long_not, out, sizeof(out)) ==
+                FR_ERR_CAPACITY);
+
+#if FR_FEATURE_EVENTS
+  CHECK("event body rejects captured local under ~",
+        fr_repl_eval_line(&runtime,
+                          "to bad-ev [ here x is 1 ; every 50 [ ~x ] ]", out,
+                          sizeof(out)) == FR_ERR_NOT_FOUND &&
+            strstr(out, "caller's locals") != NULL);
+#endif
+
+#if FR_FEATURE_INTROSPECTION
+  CHECK("see round-trips bitwise binops, ~, and call fencing",
+        test_see_round_trip_line_int(
+            "mask-clear is fn [ 0xFF & ~0x0F ]", "mask-clear",
+            "to mask-clear [ 255 & (~15) ]", 240) &&
+            test_see_round_trip_line_int(
+                "nine-tilde is fn [ ~~~~~~~~~0 ]", "nine-tilde",
+                "to nine-tilde [ ~~~~~~~~~0 ]", -1) &&
+            test_see_round_trip_line(
+                "z is fn [ 1 ]",
+                "mix is fn [ (z:) | ~(z:) ]", "mix",
+                "to mix [ (z:) | (~(z:)) ]", true, -1));
+  {
+    fr_runtime_t see_rt;
+    fr_runtime_t see_rt2;
+    if (fr_runtime_init(&see_rt) == FR_OK &&
+        fr_base_image_install(&see_rt) == FR_OK &&
+        fr_runtime_init(&see_rt2) == FR_OK &&
+        fr_base_image_install(&see_rt2) == FR_OK) {
+      CHECK("see round-trips unary ~ inside multi-arg call",
+            fr_repl_eval_line(&see_rt, "to z [ 1 ]", out, sizeof(out)) ==
+                    FR_OK &&
+                fr_repl_eval_line(&see_rt, "to pair with a, b [ a + b ]", out,
+                                  sizeof(out)) == FR_OK &&
+                fr_repl_eval_line(&see_rt, "to use-pair [ pair: ~(z:), 10 ]",
+                                  out, sizeof(out)) == FR_OK &&
+                fr_repl_eval_line(&see_rt, "see use-pair", out, sizeof(out)) ==
+                    FR_OK &&
+                strstr(out, "\nto use-pair [ pair: ~(z:), 10 ]\nok\n") !=
+                    NULL &&
+                fr_repl_eval_line(&see_rt2, "to z [ 1 ]", out, sizeof(out)) ==
+                    FR_OK &&
+                fr_repl_eval_line(&see_rt2, "to pair with a, b [ a + b ]", out,
+                                  sizeof(out)) == FR_OK &&
+                fr_repl_eval_line(&see_rt2, "to use-pair [ pair: ~(z:), 10 ]",
+                                  out, sizeof(out)) == FR_OK &&
+                fr_repl_eval_line(&see_rt2, "use-pair:", out, sizeof(out)) ==
+                    FR_OK &&
+                strcmp(out, "8\nok\n") == 0);
+    } else {
+      CHECK("see round-trips unary ~ inside multi-arg call", false);
+    }
+  }
+#endif
+
+#if FR_FEATURE_PERSISTENCE && FR_HOST_TEST_HELPERS
+  {
+    fr_runtime_t direct_rt;
+    fr_runtime_t reader_rt;
+    char direct_out[64] = {0};
+    char reader_out[64] = {0};
+
+    fr_platform_persist_clear();
+    CHECK("bitwise persist setup",
+          fr_base_image_install(&runtime) == FR_OK &&
+              fr_repl_eval_line(
+                  &runtime,
+                  "to bitmix with a, b [ ((a << 4) | (b & 15)) ^ (~b >> 1) ]",
+                  out, sizeof(out)) == FR_OK &&
+              fr_persist_save(&runtime) == FR_OK);
+    fr_host_persist_debug_direct_code_pointers(true);
+    CHECK("bitwise direct engine",
+          fr_base_image_install(&direct_rt) == FR_OK &&
+              fr_persist_restore(&direct_rt) == FR_OK &&
+              fr_repl_eval_line(&direct_rt, "bitmix: 5, 11", direct_out,
+                                sizeof(direct_out)) == FR_OK);
+    fr_host_persist_debug_direct_code_pointers(false);
+    CHECK("bitwise flash-reader engine matches direct engine",
+          fr_base_image_install(&reader_rt) == FR_OK &&
+              fr_persist_restore(&reader_rt) == FR_OK &&
+              fr_repl_eval_line(&reader_rt, "bitmix: 5, 11", reader_out,
+                                sizeof(reader_out)) == FR_OK &&
+              strcmp(direct_out, reader_out) == 0 &&
+              strcmp(direct_out, "-95\nok\n") == 0);
+    fr_host_persist_debug_direct_code_pointers(true);
+    fr_platform_persist_clear();
+  }
+#endif
+}
+#endif
+
 static void test_console_typeahead_ring(void) {
   fr_console_typeahead_t ring = {0};
   uint8_t byte = 0;
@@ -19405,6 +19617,10 @@ int main(void) {
 #endif
   test_repl_pump();
   test_console_typeahead_ring();
+#if FR_FEATURE_COMPILER && FR_BASE_IMAGE_INCLUDE_SYMBOLS &&                      \
+    FR_PROFILE_MAX_OVERLAY_NAMES >= 6
+  test_bitwise_operators();
+#endif
 #if FR_FEATURE_COMPILER && FR_FEATURE_EVENTS && FR_INCLUDE_TEST_NATIVES &&      \
     FR_FEATURE_TEXT && FR_PROFILE_MAX_OVERLAY_NAMES >= 6 &&                     \
     FR_PROFILE_MAX_CALL_DEPTH >= 4

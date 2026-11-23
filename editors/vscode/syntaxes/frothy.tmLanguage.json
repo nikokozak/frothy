@@ -58,7 +58,7 @@
     },
     "operator": {
       "name": "keyword.operator.frothy",
-      "match": "->|<=|>=|<>|[<>=+\\-*/%]"
+      "match": "->|<<|>>|<=|>=|<>|[<>=+\\-*/%&|^~]"
     },
     "punctuation": {
       "name": "punctuation.frothy",

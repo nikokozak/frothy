@@ -403,6 +403,30 @@ fr_err_t fr_instruction_disassemble_at(const fr_instruction_stream_t *view,
     FR_TRY(fr_append_text(out, out_cap, &used, "DIV_INT"));
     return fr_finish_instruction_text(used, out_len, (fr_code_offset_t)(ip + 1),
                                       next_ip);
+  case FR_OP_BIT_AND:
+    FR_TRY(fr_append_text(out, out_cap, &used, "BIT_AND"));
+    return fr_finish_instruction_text(used, out_len, (fr_code_offset_t)(ip + 1),
+                                      next_ip);
+  case FR_OP_BIT_OR:
+    FR_TRY(fr_append_text(out, out_cap, &used, "BIT_OR"));
+    return fr_finish_instruction_text(used, out_len, (fr_code_offset_t)(ip + 1),
+                                      next_ip);
+  case FR_OP_BIT_XOR:
+    FR_TRY(fr_append_text(out, out_cap, &used, "BIT_XOR"));
+    return fr_finish_instruction_text(used, out_len, (fr_code_offset_t)(ip + 1),
+                                      next_ip);
+  case FR_OP_BIT_NOT:
+    FR_TRY(fr_append_text(out, out_cap, &used, "BIT_NOT"));
+    return fr_finish_instruction_text(used, out_len, (fr_code_offset_t)(ip + 1),
+                                      next_ip);
+  case FR_OP_BIT_SHL:
+    FR_TRY(fr_append_text(out, out_cap, &used, "BIT_SHL"));
+    return fr_finish_instruction_text(used, out_len, (fr_code_offset_t)(ip + 1),
+                                      next_ip);
+  case FR_OP_BIT_SHR:
+    FR_TRY(fr_append_text(out, out_cap, &used, "BIT_SHR"));
+    return fr_finish_instruction_text(used, out_len, (fr_code_offset_t)(ip + 1),
+                                      next_ip);
   case FR_OP_LT_INT:
     FR_TRY(fr_append_text(out, out_cap, &used, "LT_INT"));
     return fr_finish_instruction_text(used, out_len, (fr_code_offset_t)(ip + 1),

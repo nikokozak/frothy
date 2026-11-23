@@ -452,12 +452,12 @@ test-bytes-checked: ## Run the host_normal suites with checked Bytes tags (stale
 # shows it. A new base word, limit, feature or source base moves a hash. Then
 # update this list and name the move in the CHANGELOG.
 PROFILE_HASHES = \
-	host:host_normal:676c476c \
-	host:host_small:6c81f7c3 \
-	esp32_devkit_v1:esp32_plain:bb8d1b12 \
-	seeed_xiao_esp32c3:esp32c3_plain:24c3e661 \
-	host:rp2040_plain:a2ed0ffc \
-	host:rp2040_nina:792ff572
+	host:host_normal:0b3768b4 \
+	host:host_small:c18cdc71 \
+	esp32_devkit_v1:esp32_plain:9c0431ad \
+	seeed_xiao_esp32c3:esp32c3_plain:496b6dee \
+	host:rp2040_plain:9fc3d6e3 \
+	host:rp2040_nina:44a3073e
 
 test-profile-hashes: ## Check the profile hash of each profile against its recorded value.
 	@for entry in $(PROFILE_HASHES); do \

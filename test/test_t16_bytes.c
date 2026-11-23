@@ -834,17 +834,20 @@ static void test_checkpoint_opcodes_check_their_local(void) {
   TEST_ASSERT_NOT_EQUAL(FR_OK, run_stream(no_locals, 5));
 }
 
-static void test_old_reset_opcode_and_format_one_are_refused(void) {
+static void test_old_reset_opcode_and_old_formats_are_refused(void) {
   const uint8_t old_reset[4] = {FR_INSTRUCTION_FORMAT_VERSION,
                                 FR_INSTRUCTION_MIN_HEADER_SIZE, 0x22,
                                 FR_OP_RETURN};
   const uint8_t format_one[4] = {1, FR_INSTRUCTION_MIN_HEADER_SIZE,
                                  FR_OP_PUSH_NIL, FR_OP_RETURN};
+  const uint8_t format_two[4] = {2, FR_INSTRUCTION_MIN_HEADER_SIZE,
+                                 FR_OP_PUSH_NIL, FR_OP_RETURN};
 
   install_base();
-  TEST_ASSERT_EQUAL_UINT8(2, FR_INSTRUCTION_FORMAT_VERSION);
+  TEST_ASSERT_EQUAL_UINT8(3, FR_INSTRUCTION_FORMAT_VERSION);
   TEST_ASSERT_EQUAL(FR_ERR_INVALID, run_stream(old_reset, 4));
   TEST_ASSERT_EQUAL(FR_ERR_UNSUPPORTED, run_stream(format_one, 4));
+  TEST_ASSERT_EQUAL(FR_ERR_UNSUPPORTED, run_stream(format_two, 4));
 }
 
 /* Compile `source` and change the first `op` of its word: the opcode byte
@@ -1104,7 +1107,7 @@ int main(void) {
   RUN_TEST(test_loops_compile_to_checkpoint_opcodes);
   RUN_TEST(test_rewind_rejects_bad_checkpoints);
   RUN_TEST(test_checkpoint_opcodes_check_their_local);
-  RUN_TEST(test_old_reset_opcode_and_format_one_are_refused);
+  RUN_TEST(test_old_reset_opcode_and_old_formats_are_refused);
   RUN_TEST(test_bad_checkpoint_is_invalid_on_both_engines);
   RUN_TEST(test_save_refuses_malformed_checkpoint_code);
   RUN_TEST(test_rescue_limit_still_frees_the_failed_body);

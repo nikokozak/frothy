@@ -215,6 +215,28 @@ static fr_err_t fr_source_emit_operand(fr_source_render_t *r,
   return FR_OK;
 }
 
+static fr_err_t fr_source_reduce_unop(fr_source_render_t *r,
+                                      const char *symbol) {
+  fr_source_frag_t child;
+  uint16_t start = r->used;
+  bool fence_child = false;
+
+  if (r->depth < 1) {
+    return FR_ERR_UNSUPPORTED;
+  }
+  child = r->stack[r->depth - 1];
+  r->depth = (uint8_t)(r->depth - 1);
+  fence_child =
+      (child.parenthesize && fr_source_render_arena[child.start] != '~') ||
+      child.has_call;
+
+  FR_TRY(fr_source_puts(r, symbol));
+  FR_TRY(fr_source_emit_operand(
+      r, (fr_source_frag_t){.start = child.start,
+                            .parenthesize = fence_child}));
+  return fr_source_seal_frag(r, start, true, false);
+}
+
 static fr_err_t fr_source_reduce_binop(fr_source_render_t *r,
                                        const char *symbol) {
   fr_source_frag_t lhs;
@@ -255,7 +277,6 @@ static fr_err_t fr_source_reduce_binop(fr_source_render_t *r,
       r, (fr_source_frag_t){.start = rhs.start, .parenthesize = fence_rhs}));
   return fr_source_seal_frag(r, start, true, rhs_open_call);
 }
-
 
 static fr_err_t fr_source_reduce_call(fr_source_render_t *r,
                                       fr_source_name_t name,
@@ -1432,6 +1453,30 @@ static fr_err_t fr_source_render_span(fr_source_render_t *r,
       break;
     case FR_OP_DIV_INT:
       FR_TRY(fr_source_reduce_binop(r, "/"));
+      ip = (fr_code_offset_t)(ip + 1u);
+      break;
+    case FR_OP_BIT_AND:
+      FR_TRY(fr_source_reduce_binop(r, "&"));
+      ip = (fr_code_offset_t)(ip + 1u);
+      break;
+    case FR_OP_BIT_OR:
+      FR_TRY(fr_source_reduce_binop(r, "|"));
+      ip = (fr_code_offset_t)(ip + 1u);
+      break;
+    case FR_OP_BIT_XOR:
+      FR_TRY(fr_source_reduce_binop(r, "^"));
+      ip = (fr_code_offset_t)(ip + 1u);
+      break;
+    case FR_OP_BIT_SHL:
+      FR_TRY(fr_source_reduce_binop(r, "<<"));
+      ip = (fr_code_offset_t)(ip + 1u);
+      break;
+    case FR_OP_BIT_SHR:
+      FR_TRY(fr_source_reduce_binop(r, ">>"));
+      ip = (fr_code_offset_t)(ip + 1u);
+      break;
+    case FR_OP_BIT_NOT:
+      FR_TRY(fr_source_reduce_unop(r, "~"));
       ip = (fr_code_offset_t)(ip + 1u);
       break;
     case FR_OP_CALL_SLOT: {

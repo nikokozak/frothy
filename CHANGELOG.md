@@ -6,6 +6,29 @@ tags described in the "Releasing" section of CONTRIBUTING.md.
 
 ## [Unreleased]
 
+**Upgrade from v0.1.23.** This version changes the instruction format to 3 and
+changes the profile hash of every profile. A board with a v0.1.23 saved image
+answers `other release (27)` until you send your source again and run `save`.
+
+### Added
+
+- **Checked bitwise operators on integers.** `&`, `|`, `^`, `~`, `<<`, and `>>`
+  operate on 31-bit signed two's-complement integers (`-1073741824` to
+  `1073741823`). The operator order from highest to lowest is `~`, `* / %`,
+  `+ -`, `<< >>`, `&`, `^`, `|`, and `< <= > >= = <>`. The expression
+  `flags & 1 = 1` therefore groups as `(flags & 1) = 1`. Shift counts outside
+  `0` to `30` fail with `bad value (3)`. A left shift outside the integer range
+  fails with `out of range (1)`.
+
+### Changed
+
+- **Word names cannot contain `&`, `|`, `^`, or `~`.** The parser reads these
+  characters as bitwise operators.
+- **The profile hash changes on every profile.** `make test-profile-hashes`
+  checks the host values: `host_normal` 0b3768b4, `host_small` c18cdc71,
+  `esp32_plain` 9c0431ad, `esp32c3_plain` 496b6dee, `rp2040_plain` 9fc3d6e3,
+  and `rp2040_nina` 44a3073e.
+
 ### Fixed
 
 - **Console typeahead holds one full input line and its `CR LF`.** On ESP32 and
@@ -17,6 +40,9 @@ tags described in the "Releasing" section of CONTRIBUTING.md.
 - **`see` puts parentheses around a left-side zero-argument call.** Expressions
   such as `(z:) + (y:)` print as `(z:) + y:` and parse back to the same code,
   while nested argument calls stay within the expression depth limit.
+- **Long REPL expressions without spaces reach the compiler.** On compiler
+  builds, an expression line with no spaces longer than the profile's name
+  limit no longer fails early with `out of range (1)`.
 
 ## [0.1.23] - 2026-10-21
 

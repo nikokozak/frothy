@@ -139,6 +139,7 @@ static bool fr_repl_is_name_start(char ch) {
   return ch != '\0' && !fr_repl_is_space(ch) && ch != '(' && ch != ')' &&
          ch != '[' && ch != ']' && ch != ',' && ch != ':' && ch != ';' &&
          ch != '+' && ch != '-' && ch != '*' && ch != '/' && ch != '%' &&
+         ch != '&' && ch != '|' && ch != '^' && ch != '~' &&
          ch != '<' && ch != '>' && ch != '=' && ch != '"';
 }
 
@@ -2273,7 +2274,11 @@ static fr_err_t fr_repl_zero_arg_call_slot(fr_runtime_t *runtime,
   }
   name_len = (uint16_t)(cursor - name_start);
   if ((uint32_t)name_len + 1 > sizeof(name)) {
+#if FR_FEATURE_COMPILER
+    return FR_ERR_NOT_FOUND;
+#else
     return FR_ERR_RANGE;
+#endif
   }
   cursor += 1;
   if (!fr_repl_text_is_blank(cursor)) {
@@ -2496,8 +2501,25 @@ static fr_err_t fr_repl_eval_bare_word(fr_runtime_t *runtime, const char *line,
   if (!fr_repl_text_is_blank(end)) {
     return FR_OK;
   }
+#if FR_FEATURE_COMPILER
+  if (!fr_repl_is_name_start(*start)) {
+    return FR_OK;
+  }
+  for (uint16_t i = 1; i < name_len; i++) {
+    if (start[i] == '-' && (i + 1u >= name_len || start[i + 1u] != '>')) {
+      continue;
+    }
+    if (!fr_repl_is_name_start(start[i])) {
+      return FR_OK;
+    }
+  }
+#endif
   if ((uint32_t)name_len + 1 > sizeof(name)) {
+#if FR_FEATURE_COMPILER
+    return FR_OK;
+#else
     return FR_ERR_RANGE;
+#endif
   }
   memcpy(name, start, name_len);
   name[name_len] = '\0';

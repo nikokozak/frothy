@@ -1934,12 +1934,41 @@ static fr_err_t fr_compile_emit_expr(const fr_compile_context_t *ctx,
     return fr_compile_emit_and(ctx, parsed, expr, instruction_bytes, offset);
   case FR_PARSE_EXPR_OR:
     return fr_compile_emit_or(ctx, parsed, expr, instruction_bytes, offset);
-  case FR_PARSE_EXPR_NOT:
-    if (expr->child_count != 1) {
-      return FR_ERR_INVALID;
+  case FR_PARSE_EXPR_NOT: {
+    uint8_t not_count = 0;
+    fr_parse_expr_id_t inner_id = expr_id;
+    const fr_parse_expr_t *cur = expr;
+
+    FR_TRY(fr_compile_require_source_feature(
+        ctx, FR_COMPILE_SOURCE_CONTROL_FLOW,
+        fr_compile_expr_diagnostic_span(parsed, expr)));
+    while (cur != NULL && cur->kind == FR_PARSE_EXPR_NOT) {
+      if (cur->child_count != 1) {
+        return FR_ERR_INVALID;
+      }
+      not_count += 1;
+      inner_id = cur->child;
+      cur = fr_compile_expr_at(parsed, inner_id);
     }
-    return fr_compile_emit_bool_result(ctx, parsed, expr->child,
-                                       instruction_bytes, offset, true);
+    FR_TRY(fr_compile_emit_expr(ctx, parsed, inner_id, instruction_bytes,
+                                offset));
+    for (uint8_t i = 0; i < not_count; i++) {
+      uint16_t false_target_operand = 0;
+      uint16_t end_operand = 0;
+
+      FR_TRY(fr_compile_emit_jump_placeholder(
+          instruction_bytes, offset, FR_OP_JUMP_IF_FALSY,
+          &false_target_operand));
+      FR_TRY(fr_compile_emit_push_bool(instruction_bytes, offset, false));
+      FR_TRY(fr_compile_emit_jump_placeholder(instruction_bytes, offset,
+                                              FR_OP_JUMP, &end_operand));
+      FR_TRY(fr_compile_patch_u16(instruction_bytes, false_target_operand,
+                                  *offset));
+      FR_TRY(fr_compile_emit_push_bool(instruction_bytes, offset, true));
+      FR_TRY(fr_compile_patch_u16(instruction_bytes, end_operand, *offset));
+    }
+    return FR_OK;
+  }
   case FR_PARSE_EXPR_ADD:
     return fr_compile_emit_binop(ctx, parsed, expr, instruction_bytes, offset,
                                  FR_OP_ADD_INT);
@@ -1952,6 +1981,41 @@ static fr_err_t fr_compile_emit_expr(const fr_compile_context_t *ctx,
   case FR_PARSE_EXPR_DIV:
     return fr_compile_emit_binop(ctx, parsed, expr, instruction_bytes, offset,
                                  FR_OP_DIV_INT);
+  case FR_PARSE_EXPR_BIT_AND:
+    return fr_compile_emit_binop(ctx, parsed, expr, instruction_bytes, offset,
+                                 FR_OP_BIT_AND);
+  case FR_PARSE_EXPR_BIT_OR:
+    return fr_compile_emit_binop(ctx, parsed, expr, instruction_bytes, offset,
+                                 FR_OP_BIT_OR);
+  case FR_PARSE_EXPR_BIT_XOR:
+    return fr_compile_emit_binop(ctx, parsed, expr, instruction_bytes, offset,
+                                 FR_OP_BIT_XOR);
+  case FR_PARSE_EXPR_BIT_SHL:
+    return fr_compile_emit_binop(ctx, parsed, expr, instruction_bytes, offset,
+                                 FR_OP_BIT_SHL);
+  case FR_PARSE_EXPR_BIT_SHR:
+    return fr_compile_emit_binop(ctx, parsed, expr, instruction_bytes, offset,
+                                 FR_OP_BIT_SHR);
+  case FR_PARSE_EXPR_BIT_NOT: {
+    uint8_t tilde_count = 0;
+    fr_parse_expr_id_t inner_id = expr_id;
+    const fr_parse_expr_t *cur = expr;
+
+    while (cur != NULL && cur->kind == FR_PARSE_EXPR_BIT_NOT) {
+      if (cur->child_count != 1) {
+        return FR_ERR_INVALID;
+      }
+      tilde_count += 1;
+      inner_id = cur->child;
+      cur = fr_compile_expr_at(parsed, inner_id);
+    }
+    FR_TRY(fr_compile_emit_expr(ctx, parsed, inner_id, instruction_bytes,
+                                offset));
+    for (uint8_t i = 0; i < tilde_count; i++) {
+      FR_TRY(fr_compile_write_byte(instruction_bytes, offset, FR_OP_BIT_NOT));
+    }
+    return FR_OK;
+  }
 #if FR_FEATURE_MATH
   case FR_PARSE_EXPR_MOD:
     if (expr->child_count != 2) {

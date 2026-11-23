@@ -3,7 +3,7 @@
 #include "tagged.h"
 
 enum {
-  FR_INSTRUCTION_FORMAT_VERSION = 2u,
+  FR_INSTRUCTION_FORMAT_VERSION = 3u,
   FR_INSTRUCTION_MIN_HEADER_SIZE = 2u,
   FR_INSTRUCTION_ARITY_HEADER_SIZE = 3u,
   FR_INSTRUCTION_LOCALS_HEADER_SIZE = 4u,
@@ -80,6 +80,12 @@ typedef enum fr_opcode_t {
      (ADR 0085). */
   FR_OP_BYTES_BEGIN = 0x2C,
   FR_OP_BYTES_REWIND = 0x2D,
+  FR_OP_BIT_AND = 0x2E,
+  FR_OP_BIT_OR = 0x2F,
+  FR_OP_BIT_XOR = 0x30,
+  FR_OP_BIT_NOT = 0x31,
+  FR_OP_BIT_SHL = 0x32,
+  FR_OP_BIT_SHR = 0x33,
 } fr_opcode_t;
 
 fr_err_t fr_instruction_stream_init(fr_instruction_stream_t *view,

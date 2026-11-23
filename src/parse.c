@@ -30,6 +30,12 @@ typedef enum fr_token_kind_t {
   FR_TOKEN_STAR,
   FR_TOKEN_SLASH,
   FR_TOKEN_PERCENT,
+  FR_TOKEN_SHL,
+  FR_TOKEN_SHR,
+  FR_TOKEN_AMP,
+  FR_TOKEN_PIPE,
+  FR_TOKEN_CARET,
+  FR_TOKEN_TILDE,
 } fr_token_kind_t;
 
 typedef struct fr_token_t {
@@ -427,7 +433,11 @@ static fr_err_t fr_parse_read_token(fr_parser_t *parser) {
     parser->token.int_value = 0;
     parser->token.leading_space = leading_space;
     parser->token.leading_newline = leading_newline;
-    if (c == '<' && *parser->cursor == '=') {
+    if (c == '<' && *parser->cursor == '<') {
+      parser->cursor += 1;
+      parser->token.span.length = 2;
+      parser->token.kind = FR_TOKEN_SHL;
+    } else if (c == '<' && *parser->cursor == '=') {
       parser->cursor += 1;
       parser->token.span.length = 2;
       parser->token.kind = FR_TOKEN_LE;
@@ -435,6 +445,10 @@ static fr_err_t fr_parse_read_token(fr_parser_t *parser) {
       parser->cursor += 1;
       parser->token.span.length = 2;
       parser->token.kind = FR_TOKEN_NE;
+    } else if (c == '>' && *parser->cursor == '>') {
+      parser->cursor += 1;
+      parser->token.span.length = 2;
+      parser->token.kind = FR_TOKEN_SHR;
     } else if (c == '>' && *parser->cursor == '=') {
       parser->cursor += 1;
       parser->token.span.length = 2;
@@ -453,6 +467,20 @@ static fr_err_t fr_parse_read_token(fr_parser_t *parser) {
     } else {
       parser->token.kind = FR_TOKEN_EQ;
     }
+    return FR_OK;
+  }
+
+  if (c == '&' || c == '|' || c == '^' || c == '~') {
+    parser->cursor += 1;
+    span.length = 1;
+    parser->token = (fr_token_t){
+        .kind = (c == '&')   ? FR_TOKEN_AMP
+                : (c == '|') ? FR_TOKEN_PIPE
+                : (c == '^') ? FR_TOKEN_CARET
+                             : FR_TOKEN_TILDE,
+        .span = span,
+        .leading_space = leading_space,
+        .leading_newline = leading_newline};
     return FR_OK;
   }
 
@@ -521,6 +549,8 @@ static fr_err_t fr_parse_read_token(fr_parser_t *parser) {
          !fr_parse_is_compare_op_char(*parser->cursor) &&
          *parser->cursor != '*' && *parser->cursor != '/' &&
          *parser->cursor != '%' && *parser->cursor != '+' &&
+         *parser->cursor != '&' && *parser->cursor != '|' &&
+         *parser->cursor != '^' && *parser->cursor != '~' &&
          !fr_parse_is_arrow_start(parser->cursor) &&
          !(*parser->cursor == '-' && span.length > 0 &&
            (fr_parse_is_digit(span.start[0]) ||
@@ -637,8 +667,15 @@ static bool fr_parse_infix_rhs_starts_call(const fr_parser_t *parser) {
   }
   lookahead = *parser;
   lookahead.diag = NULL;
-  if (fr_parse_advance(&lookahead) != FR_OK ||
-      lookahead.token.kind != FR_TOKEN_NAME) {
+  if (fr_parse_advance(&lookahead) != FR_OK) {
+    return false;
+  }
+  while (lookahead.token.kind == FR_TOKEN_TILDE) {
+    if (fr_parse_advance(&lookahead) != FR_OK) {
+      return false;
+    }
+  }
+  if (lookahead.token.kind != FR_TOKEN_NAME) {
     return false;
   }
   if (fr_parse_advance(&lookahead) != FR_OK) {
@@ -772,7 +809,7 @@ static bool fr_parse_token_starts_word_argument(const fr_token_t *token) {
     return !fr_parse_is_reserved_parameter(token->span);
   }
   return token->kind == FR_TOKEN_INT || token->kind == FR_TOKEN_TEXT ||
-         token->kind == FR_TOKEN_LPAREN;
+         token->kind == FR_TOKEN_LPAREN || token->kind == FR_TOKEN_TILDE;
 }
 
 static fr_parse_span_t fr_parse_word_argument_diagnostic_span(
@@ -1531,60 +1568,73 @@ static bool fr_parse_name_followed_by_block(fr_parser_t *parser) {
   return lookahead.token.kind == FR_TOKEN_LBRACKET;
 }
 
-static fr_err_t fr_parse_multiplicative(fr_parser_t *parser,
-                                        fr_parse_expr_id_t *out_id) {
-  fr_parse_expr_id_t lhs = 0;
+static fr_err_t fr_parse_prefix_unary(fr_parser_t *parser,
+                                      fr_parse_expr_id_t *out_id) {
+  uint8_t tilde_count = 0;
+  fr_parse_expr_id_t expr_id = 0;
 
-  FR_TRY(fr_parse_expression_inner(parser, &lhs));
-  while (parser->token.kind == FR_TOKEN_STAR ||
-         parser->token.kind == FR_TOKEN_SLASH ||
-         parser->token.kind == FR_TOKEN_PERCENT) {
-    fr_parse_expr_kind_t op_kind = parser->token.kind == FR_TOKEN_STAR
-                                       ? FR_PARSE_EXPR_MUL
-                                   : parser->token.kind == FR_TOKEN_SLASH
-                                       ? FR_PARSE_EXPR_DIV
-                                       : FR_PARSE_EXPR_MOD;
-    fr_parse_expr_id_t rhs = 0;
-    fr_parse_expr_t binop = {.kind = op_kind, .child_count = 2};
-
-    if (parser->token.leading_newline) {
-      break;
+  while (parser->token.kind == FR_TOKEN_TILDE) {
+    if (parser->out->expr_count + tilde_count >= FR_PARSE_MAX_EXPR_NODES) {
+      fr_diag_note_capacity(parser->diag, "space for parse nodes in one form",
+                            FR_PARSE_MAX_EXPR_NODES, FR_DIAG_UNIT_COUNT,
+                            "split it into smaller words");
+      return FR_ERR_CAPACITY;
     }
-    if (fr_parse_call_arg_ends_before_call(parser)) {
-      break;
-    }
+    tilde_count += 1;
     FR_TRY(fr_parse_advance(parser));
-    FR_TRY(fr_parse_expression_inner(parser, &rhs));
-    binop.children[0] = lhs;
-    binop.children[1] = rhs;
-    binop.child = lhs;
-    FR_TRY(fr_parse_add_expr(parser, binop, &lhs));
   }
-  *out_id = lhs;
+
+  FR_TRY(fr_parse_expression_inner(parser, &expr_id));
+  while (tilde_count > 0) {
+    tilde_count -= 1;
+    FR_TRY(fr_parse_add_expr(
+        parser,
+        (fr_parse_expr_t){.kind = FR_PARSE_EXPR_BIT_NOT,
+                          .child = expr_id,
+                          .children = {expr_id},
+                          .child_count = 1},
+        &expr_id));
+  }
+  *out_id = expr_id;
   return FR_OK;
 }
 
-static fr_err_t fr_parse_additive(fr_parser_t *parser,
-                                  fr_parse_expr_id_t *out_id) {
+static uint8_t fr_parse_binop_prec(fr_token_kind_t token_kind,
+                                   fr_parse_expr_kind_t *out_expr_kind) {
+  switch (token_kind) {
+  case FR_TOKEN_STAR:    *out_expr_kind = FR_PARSE_EXPR_MUL;     return 6;
+  case FR_TOKEN_SLASH:   *out_expr_kind = FR_PARSE_EXPR_DIV;     return 6;
+  case FR_TOKEN_PERCENT: *out_expr_kind = FR_PARSE_EXPR_MOD;     return 6;
+  case FR_TOKEN_PLUS:    *out_expr_kind = FR_PARSE_EXPR_ADD;     return 5;
+  case FR_TOKEN_MINUS:   *out_expr_kind = FR_PARSE_EXPR_SUB;     return 5;
+  case FR_TOKEN_SHL:     *out_expr_kind = FR_PARSE_EXPR_BIT_SHL; return 4;
+  case FR_TOKEN_SHR:     *out_expr_kind = FR_PARSE_EXPR_BIT_SHR; return 4;
+  case FR_TOKEN_AMP:     *out_expr_kind = FR_PARSE_EXPR_BIT_AND; return 3;
+  case FR_TOKEN_CARET:   *out_expr_kind = FR_PARSE_EXPR_BIT_XOR; return 2;
+  case FR_TOKEN_PIPE:    *out_expr_kind = FR_PARSE_EXPR_BIT_OR;  return 1;
+  default:               return 0;
+  }
+}
+
+static fr_err_t fr_parse_binary(fr_parser_t *parser, uint8_t min_prec,
+                                fr_parse_expr_id_t *out_id) {
   fr_parse_expr_id_t lhs = 0;
+  fr_parse_expr_kind_t op_kind = FR_PARSE_EXPR_ADD;
+  uint8_t prec = 0;
 
-  FR_TRY(fr_parse_multiplicative(parser, &lhs));
-  while (parser->token.kind == FR_TOKEN_PLUS ||
-         parser->token.kind == FR_TOKEN_MINUS) {
+  FR_TRY(fr_parse_prefix_unary(parser, &lhs));
+  for (;;) {
     fr_parse_expr_id_t rhs = 0;
-    fr_parse_expr_t binop = {
-        .kind = parser->token.kind == FR_TOKEN_PLUS ? FR_PARSE_EXPR_ADD
-                                                    : FR_PARSE_EXPR_SUB,
-        .child_count = 2};
+    fr_parse_expr_t binop = {.child_count = 2};
 
-    if (parser->token.leading_newline) {
-      break;
-    }
-    if (fr_parse_call_arg_ends_before_call(parser)) {
+    prec = fr_parse_binop_prec(parser->token.kind, &op_kind);
+    if (prec < min_prec || parser->token.leading_newline ||
+        fr_parse_call_arg_ends_before_call(parser)) {
       break;
     }
     FR_TRY(fr_parse_advance(parser));
-    FR_TRY(fr_parse_multiplicative(parser, &rhs));
+    FR_TRY(fr_parse_binary(parser, (uint8_t)(prec + 1u), &rhs));
+    binop.kind = op_kind;
     binop.children[0] = lhs;
     binop.children[1] = rhs;
     binop.child = lhs;
@@ -1595,13 +1645,14 @@ static fr_err_t fr_parse_additive(fr_parser_t *parser,
 }
 
 /* Comparison does not associate: `1 < 2 < 3` is a parse error that asks
- * for `and`, never a bool compared against an int. */
+ * for `and`, never a bool compared against an int. Bitwise operators have
+ * higher precedence than comparison so `flags & 1 = 1` groups `(flags & 1) = 1`. */
 static fr_err_t fr_parse_comparison(fr_parser_t *parser,
                                     fr_parse_expr_id_t *out_id) {
   fr_parse_expr_id_t lhs = 0;
   fr_parse_expr_kind_t op_kind = FR_PARSE_EXPR_LT;
 
-  FR_TRY(fr_parse_additive(parser, &lhs));
+  FR_TRY(fr_parse_binary(parser, 1, &lhs));
   if (fr_parse_compare_token_kind(parser->token.kind, &op_kind) &&
       !parser->token.leading_newline &&
       !fr_parse_call_arg_ends_before_call(parser)) {
@@ -1609,7 +1660,7 @@ static fr_err_t fr_parse_comparison(fr_parser_t *parser,
     fr_parse_expr_t binop = {.kind = op_kind, .child_count = 2};
 
     FR_TRY(fr_parse_advance(parser));
-    FR_TRY(fr_parse_additive(parser, &rhs));
+    FR_TRY(fr_parse_binary(parser, 1, &rhs));
     binop.children[0] = lhs;
     binop.children[1] = rhs;
     binop.child = lhs;
@@ -1629,19 +1680,32 @@ static fr_err_t fr_parse_comparison(fr_parser_t *parser,
  * comparison, and `not a and b` reads as `(not a) and b`. */
 static fr_err_t fr_parse_not_level(fr_parser_t *parser,
                                    fr_parse_expr_id_t *out_id) {
+  uint8_t not_count = 0;
   fr_parse_expr_id_t child = 0;
 
-  if (fr_parse_name_token_is(parser, "not")) {
+  while (fr_parse_name_token_is(parser, "not")) {
+    if (parser->out->expr_count + not_count >= FR_PARSE_MAX_EXPR_NODES) {
+      fr_diag_note_capacity(parser->diag, "space for parse nodes in one form",
+                            FR_PARSE_MAX_EXPR_NODES, FR_DIAG_UNIT_COUNT,
+                            "split it into smaller words");
+      return FR_ERR_CAPACITY;
+    }
+    not_count += 1;
     FR_TRY(fr_parse_advance(parser));
-    FR_TRY(fr_parse_not_level(parser, &child));
-    return fr_parse_add_expr(
+  }
+
+  FR_TRY(fr_parse_comparison(parser, &child));
+  while (not_count > 0) {
+    not_count -= 1;
+    FR_TRY(fr_parse_add_expr(
         parser, (fr_parse_expr_t){.kind = FR_PARSE_EXPR_NOT,
                                   .child = child,
                                   .children = {child},
                                   .child_count = 1},
-        out_id);
+        &child));
   }
-  return fr_parse_comparison(parser, out_id);
+  *out_id = child;
+  return FR_OK;
 }
 
 static fr_err_t fr_parse_and(fr_parser_t *parser, fr_parse_expr_id_t *out_id) {
