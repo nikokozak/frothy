@@ -19020,6 +19020,49 @@ static void test_repl_startup_restore_and_boot(void) {
 }
 #endif
 
+static void test_console_typeahead_ring(void) {
+  fr_console_typeahead_t ring = {0};
+  uint8_t byte = 0;
+  bool order_ok = true;
+
+  fr_console_typeahead_clear(&ring);
+  for (uint16_t i = 0; i < FR_CONSOLE_TYPEAHEAD_BYTES / 2u; i++) {
+    fr_console_typeahead_push(&ring, (uint8_t)(i & 0xffu));
+    if (!fr_console_typeahead_pop(&ring, &byte) || byte != (uint8_t)(i & 0xffu)) {
+      order_ok = false;
+    }
+  }
+  CHECK("typeahead advances past midpoint cleanly",
+        order_ok && !fr_console_typeahead_pop(&ring, &byte));
+
+  order_ok = true;
+  for (uint16_t i = 0; i < FR_PROFILE_REPL_LINE_BYTES - 1u; i++) {
+    fr_console_typeahead_push(&ring, (uint8_t)('a' + (i % 26u)));
+  }
+  fr_console_typeahead_push(&ring, '\r');
+  fr_console_typeahead_push(&ring, '\n');
+  fr_console_typeahead_push(&ring, '!');
+  fr_console_typeahead_push(&ring, 'X');
+  fr_console_typeahead_push(&ring, 'Y');
+
+  for (uint16_t i = 0; i < FR_PROFILE_REPL_LINE_BYTES - 1u; i++) {
+    if (!fr_console_typeahead_pop(&ring, &byte) ||
+        byte != (uint8_t)('a' + (i % 26u))) {
+      order_ok = false;
+    }
+  }
+  CHECK("typeahead keeps a full CR LF line across wraparound and drops excess",
+        order_ok && fr_console_typeahead_pop(&ring, &byte) && byte == '\r' &&
+            fr_console_typeahead_pop(&ring, &byte) && byte == '\n' &&
+            fr_console_typeahead_pop(&ring, &byte) && byte == '!' &&
+            !fr_console_typeahead_pop(&ring, &byte));
+
+  fr_console_typeahead_push(&ring, 'z');
+  fr_console_typeahead_clear(&ring);
+  CHECK("typeahead clear discards queued bytes",
+        !fr_console_typeahead_pop(&ring, &byte));
+}
+
 int main(void) {
   test_tagged_bands();
   test_specials();
@@ -19266,6 +19309,7 @@ int main(void) {
 #endif
 #endif
   test_repl_pump();
+  test_console_typeahead_ring();
 #if FR_FEATURE_COMPILER
   test_repl_overlong_line_recovers();
   test_repl_capacity_notes();

@@ -4,6 +4,14 @@ All notable changes to Frothy are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are the `vX.Y.Z` git
 tags described in the "Releasing" section of CONTRIBUTING.md.
 
+## [Unreleased]
+
+### Fixed
+
+- **Console typeahead holds one full input line and its `CR LF`.** On ESP32 and
+  RP2040 boards, sending a valid line longer than 128 bytes during `wait:` or a
+  loop could drop the newline and leave the board waiting for input.
+
 ## [0.1.23] - 2026-10-21
 
 **Upgrade from v0.1.22.** This release changes the saved image and the

@@ -38,7 +38,6 @@ enum {
   FR_RP2040_GPIO_COUNT = 30,
   FR_RP2040_ADC_FIRST_PIN = 26,
   FR_RP2040_ADC_LAST_PIN = 29,
-  FR_RP2040_TYPEAHEAD_BYTES = 128,
   FR_RP2040_CTRL_C = 3,
   FR_RP2040_BACKSPACE = 8,
   FR_RP2040_DELETE = 127,
@@ -82,9 +81,7 @@ static_assert(FR_RP2040_PERSIST_REGION_BYTES %
 #endif
 
 static bool fr_rp2040_initialized;
-static uint8_t fr_rp2040_typeahead[FR_RP2040_TYPEAHEAD_BYTES];
-static uint8_t fr_rp2040_typeahead_start;
-static uint8_t fr_rp2040_typeahead_count;
+static fr_console_typeahead_t fr_rp2040_typeahead;
 
 #if FR_FEATURE_REPL
 static fr_platform_idle_fn fr_rp2040_idle_handler;
@@ -276,24 +273,6 @@ static bool fr_rp2040_i2c_pin_in_use(uint16_t pin) {
 }
 #endif
 
-static void fr_rp2040_typeahead_clear(void) {
-  fr_rp2040_typeahead_start = 0;
-  fr_rp2040_typeahead_count = 0;
-}
-
-static void fr_rp2040_typeahead_push(uint8_t byte) {
-  uint8_t slot = 0;
-
-  if (fr_rp2040_typeahead_count >= FR_RP2040_TYPEAHEAD_BYTES) {
-    return;
-  }
-  slot = (uint8_t)((fr_rp2040_typeahead_start +
-                    fr_rp2040_typeahead_count) %
-                   FR_RP2040_TYPEAHEAD_BYTES);
-  fr_rp2040_typeahead[slot] = byte;
-  fr_rp2040_typeahead_count++;
-}
-
 static fr_err_t fr_rp2040_console_driver_read(uint8_t *out_byte,
                                                uint32_t timeout_ms) {
   uint32_t started = millis();
@@ -327,12 +306,7 @@ static fr_err_t fr_rp2040_console_read(uint8_t *out_byte,
   if (out_byte == NULL) {
     return FR_ERR_INVALID;
   }
-  if (fr_rp2040_typeahead_count > 0) {
-    *out_byte = fr_rp2040_typeahead[fr_rp2040_typeahead_start];
-    fr_rp2040_typeahead_start =
-        (uint8_t)((fr_rp2040_typeahead_start + 1) %
-                  FR_RP2040_TYPEAHEAD_BYTES);
-    fr_rp2040_typeahead_count--;
+  if (fr_console_typeahead_pop(&fr_rp2040_typeahead, out_byte)) {
     return FR_OK;
   }
   return fr_rp2040_console_driver_read(out_byte, timeout_ms);
@@ -546,7 +520,7 @@ fr_err_t fr_rp2040_platform_init(void) {
   }
 #endif
   Serial.begin(115200);
-  fr_rp2040_typeahead_clear();
+  fr_console_typeahead_clear(&fr_rp2040_typeahead);
 #if FR_FEATURE_EVENTS
   critical_section_init(&fr_rp2040_event_lock);
 #endif
@@ -699,11 +673,11 @@ fr_err_t fr_platform_poll_interrupt(fr_runtime_t *runtime) {
   err = fr_rp2040_console_driver_read(&byte, 0);
   while (err == FR_OK) {
     if (byte == FR_RP2040_CTRL_C) {
-      fr_rp2040_typeahead_clear();
+      fr_console_typeahead_clear(&fr_rp2040_typeahead);
       fr_runtime_interrupt(runtime);
       return FR_OK;
     }
-    fr_rp2040_typeahead_push(byte);
+    fr_console_typeahead_push(&fr_rp2040_typeahead, byte);
     err = fr_rp2040_console_driver_read(&byte, 0);
   }
   return err == FR_ERR_NOT_FOUND ? FR_OK : err;

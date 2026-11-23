@@ -13,6 +13,21 @@ enum {
   FR_UART_BAUD_115200 = 115200,
 };
 
+enum {
+  /* The ring holds one full input line, its CR LF, and one extra byte. */
+  FR_CONSOLE_TYPEAHEAD_BYTES = FR_PROFILE_REPL_LINE_BYTES + 2,
+};
+
+typedef struct fr_console_typeahead_t {
+  uint8_t bytes[FR_CONSOLE_TYPEAHEAD_BYTES];
+  uint16_t start;
+  uint16_t count;
+} fr_console_typeahead_t;
+
+void fr_console_typeahead_clear(fr_console_typeahead_t *ring);
+void fr_console_typeahead_push(fr_console_typeahead_t *ring, uint8_t byte);
+bool fr_console_typeahead_pop(fr_console_typeahead_t *ring, uint8_t *out_byte);
+
 #if FR_FEATURE_CONSOLE_ROUTING
 typedef enum fr_console_transport_t {
   FR_CONSOLE_TRANSPORT_HOST = 0,

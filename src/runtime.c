@@ -186,6 +186,34 @@ fr_err_t fr_console_start_line(fr_runtime_t *runtime) {
   return FR_OK;
 }
 
+/* Board console ports store incoming bytes in this ring during interrupt polls. */
+void fr_console_typeahead_clear(fr_console_typeahead_t *ring) {
+  ring->start = 0;
+  ring->count = 0;
+}
+
+void fr_console_typeahead_push(fr_console_typeahead_t *ring, uint8_t byte) {
+  uint16_t slot = 0;
+
+  if (ring->count >= FR_CONSOLE_TYPEAHEAD_BYTES) {
+    /* When the ring is full, drop the newest byte and keep the read order. */
+    return;
+  }
+  slot = (uint16_t)((ring->start + ring->count) % FR_CONSOLE_TYPEAHEAD_BYTES);
+  ring->bytes[slot] = byte;
+  ring->count++;
+}
+
+bool fr_console_typeahead_pop(fr_console_typeahead_t *ring, uint8_t *out_byte) {
+  if (ring->count == 0) {
+    return false;
+  }
+  *out_byte = ring->bytes[ring->start];
+  ring->start = (uint16_t)((ring->start + 1u) % FR_CONSOLE_TYPEAHEAD_BYTES);
+  ring->count--;
+  return true;
+}
+
 bool fr_runtime_is_executing(const fr_runtime_t *runtime) {
   return runtime != NULL && runtime->execution_depth > 0;
 }
