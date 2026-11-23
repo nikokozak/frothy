@@ -958,14 +958,14 @@ static fr_err_t fr_vm_run_code_object_depth(fr_runtime_t *runtime,
                                             out_tagged, call_depth);
 }
 
-/* The three public entries below are where an evaluation begins, so they
- * are where it is counted. Each raises the depth, runs, and lowers it on
- * every exit -- no FR_TRY between, or a failed run would leave the runtime
- * looking busy forever. Nested calls go through the _depth helpers and
- * stay under the entry that counted them (ADR 0071). */
-fr_err_t fr_vm_run_code_object(fr_runtime_t *runtime,
-                               fr_code_object_id_t code_object_id,
-                               fr_tagged_t *out_tagged) {
+/* The public entries below mark active VM runs in execution_depth without
+ * FR_TRY between increment and decrement, so a failed run never leaves the
+ * runtime marked busy (ADR 0071). Nested word calls use the _depth helpers,
+ * and safe-point events pass caller call_depth + 1 here. */
+fr_err_t fr_vm_run_code_object_at_depth(fr_runtime_t *runtime,
+                                        fr_code_object_id_t code_object_id,
+                                        uint16_t call_depth,
+                                        fr_tagged_t *out_tagged) {
   fr_err_t err = FR_OK;
 
   if (runtime == NULL || out_tagged == NULL) {
@@ -973,9 +973,15 @@ fr_err_t fr_vm_run_code_object(fr_runtime_t *runtime,
   }
   runtime->execution_depth++;
   err = fr_vm_run_code_object_depth(runtime, code_object_id, NULL, 0,
-                                    out_tagged, 0);
+                                    out_tagged, call_depth);
   runtime->execution_depth--;
   return err;
+}
+
+fr_err_t fr_vm_run_code_object(fr_runtime_t *runtime,
+                               fr_code_object_id_t code_object_id,
+                               fr_tagged_t *out_tagged) {
+  return fr_vm_run_code_object_at_depth(runtime, code_object_id, 0, out_tagged);
 }
 
 static fr_err_t fr_vm_run_slot_depth(fr_runtime_t *runtime,
@@ -2491,7 +2497,8 @@ static fr_err_t fr_vm_run_instruction_stream_depth(
       }
       if (runtime->events.active_count > 0) {
         fr_event_report_overflow(runtime);
-        err = fr_event_dispatch(runtime);
+        err = fr_event_dispatch_at_depth(runtime,
+                                         (uint16_t)(state.call_depth + 1u));
         if (err != FR_OK) {
           runtime->rescue_error = saved_rescue_error;
           runtime->rescue_error_active = saved_rescue_error_active;
@@ -2605,7 +2612,8 @@ static fr_err_t fr_vm_run_reader_code_object_depth(
       }
       if (runtime->events.active_count > 0) {
         fr_event_report_overflow(runtime);
-        err = fr_event_dispatch(runtime);
+        err = fr_event_dispatch_at_depth(runtime,
+                                         (uint16_t)(state.call_depth + 1u));
         if (err != FR_OK) {
           runtime->rescue_error = saved_rescue_error;
           runtime->rescue_error_active = saved_rescue_error_active;

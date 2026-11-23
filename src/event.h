@@ -19,3 +19,6 @@ fr_err_t fr_event_drain(fr_runtime_t *runtime);
 void fr_event_report_overflow(fr_runtime_t *runtime);
 
 fr_err_t fr_event_dispatch(fr_runtime_t *runtime);
+/* Safe points pass caller depth + 1. The idle prompt passes 0. */
+fr_err_t fr_event_dispatch_at_depth(fr_runtime_t *runtime,
+                                    uint16_t call_depth);

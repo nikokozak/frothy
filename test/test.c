@@ -19020,6 +19020,90 @@ static void test_repl_startup_restore_and_boot(void) {
 }
 #endif
 
+#if FR_FEATURE_COMPILER && FR_FEATURE_EVENTS && FR_INCLUDE_TEST_NATIVES &&      \
+    FR_FEATURE_TEXT && FR_PROFILE_MAX_OVERLAY_NAMES >= 6 &&                     \
+    FR_PROFILE_MAX_CALL_DEPTH >= 4
+static void test_event_dispatch_call_depth(void) {
+  fr_runtime_t runtime;
+  char out[256];
+  char ok_cmd[64];
+  char overflow_cmd[64];
+  char idle_arm[64];
+  const int max_fg_ok = FR_PROFILE_MAX_CALL_DEPTH - 3;
+  const int max_fg_overflow = FR_PROFILE_MAX_CALL_DEPTH - 2;
+
+#if FR_FEATURE_PERSISTENCE
+  fr_platform_persist_clear();
+#endif
+  CHECK("event depth base", fr_base_image_install(&runtime) == FR_OK);
+  CHECK("event depth define nonrecursive handler and hold",
+        fr_repl_eval_line(&runtime, "arm-one is fn [ every 30 [ 1 ] ]", out,
+                          sizeof(out)) == FR_OK &&
+            fr_repl_eval_line(&runtime, "arm-one:", out, sizeof(out)) ==
+                FR_OK &&
+            fr_repl_eval_line(
+                &runtime,
+                "hold is fn with d [ if d > 0 [ hold: d - 1 ] else [ "
+                "frothy.event-fire: \"every\", 30, nil ] ]",
+                out, sizeof(out)) == FR_OK);
+
+  snprintf(ok_cmd, sizeof(ok_cmd), "hold: %d", max_fg_ok);
+  snprintf(overflow_cmd, sizeof(overflow_cmd), "hold: %d", max_fg_overflow);
+  CHECK("safe-point event allows MAX - 1 and overflows at exact + 1 boundary",
+        fr_repl_eval_line(&runtime, ok_cmd, out, sizeof(out)) == FR_OK &&
+            fr_repl_eval_line(&runtime, overflow_cmd, out, sizeof(out)) ==
+                FR_ERR_OVERFLOW &&
+            strcmp(out, "error: overflow (5)\n") == 0 &&
+            runtime.execution_depth == 0);
+
+#if FR_FEATURE_PERSISTENCE && FR_HOST_TEST_HELPERS
+  {
+    fr_runtime_t reader_rt;
+
+    CHECK("event depth save for non-xip reader",
+          fr_persist_save(&runtime) == FR_OK);
+    fr_host_persist_debug_direct_code_pointers(false);
+    CHECK("event depth non-xip matches exact + 1 boundary",
+          fr_base_image_install(&reader_rt) == FR_OK &&
+              fr_persist_restore(&reader_rt) == FR_OK &&
+              fr_repl_eval_line(&reader_rt, ok_cmd, out, sizeof(out)) ==
+                  FR_OK &&
+              fr_repl_eval_line(&reader_rt, overflow_cmd, out, sizeof(out)) ==
+                  FR_ERR_OVERFLOW &&
+              strcmp(out, "error: overflow (5)\n") == 0 &&
+              reader_rt.execution_depth == 0);
+    fr_host_persist_debug_direct_code_pointers(true);
+    fr_platform_persist_clear();
+  }
+#endif
+
+  snprintf(idle_arm, sizeof(idle_arm),
+           "arm-idle is fn [ every 30 [ ev-deep: %d ] ]",
+           FR_PROFILE_MAX_CALL_DEPTH - 2);
+  CHECK("idle event starts at depth zero and overflows at depth one",
+        fr_base_image_install(&runtime) == FR_OK &&
+            fr_repl_eval_line(
+                &runtime,
+                "ev-deep is fn with d [ if d > 0 [ ev-deep: d - 1 ] else [ 1 ] ]",
+                out, sizeof(out)) == FR_OK &&
+            fr_repl_eval_line(&runtime, idle_arm, out, sizeof(out)) == FR_OK &&
+            fr_repl_eval_line(&runtime, "arm-idle:", out, sizeof(out)) ==
+                FR_OK &&
+            (runtime.events.entries[0].pending = true,
+             fr_event_dispatch(&runtime) == FR_OK) &&
+            (runtime.events.entries[0].pending = true,
+             fr_event_dispatch_at_depth(&runtime, 1) == FR_ERR_OVERFLOW));
+
+  runtime.events.entries[0].pending = true;
+  fr_runtime_interrupt(&runtime);
+  CHECK("interrupt before pending body returns interrupted",
+        fr_event_dispatch_at_depth(&runtime, FR_PROFILE_MAX_CALL_DEPTH) ==
+            FR_ERR_INTERRUPTED);
+  fr_runtime_clear_interrupt(&runtime);
+  runtime.events.entries[0].pending = false;
+}
+#endif
+
 static void test_console_typeahead_ring(void) {
   fr_console_typeahead_t ring = {0};
   uint8_t byte = 0;
@@ -19310,6 +19394,11 @@ int main(void) {
 #endif
   test_repl_pump();
   test_console_typeahead_ring();
+#if FR_FEATURE_COMPILER && FR_FEATURE_EVENTS && FR_INCLUDE_TEST_NATIVES &&      \
+    FR_FEATURE_TEXT && FR_PROFILE_MAX_OVERLAY_NAMES >= 6 &&                     \
+    FR_PROFILE_MAX_CALL_DEPTH >= 4
+  test_event_dispatch_call_depth();
+#endif
 #if FR_FEATURE_COMPILER
   test_repl_overlong_line_recovers();
   test_repl_capacity_notes();

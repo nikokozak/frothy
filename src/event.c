@@ -270,7 +270,8 @@ void fr_event_report_overflow(fr_runtime_t *runtime) {
  * points (after FR_OP_DROP, at loop back-edges, at FR_OP_RETURN). AFTER
  * bindings are removed before the body runs per spec §5. Errors from bodies
  * are recorded but do not stop the round; the first one is returned. */
-fr_err_t fr_event_dispatch(fr_runtime_t *runtime) {
+fr_err_t fr_event_dispatch_at_depth(fr_runtime_t *runtime,
+                                    uint16_t call_depth) {
   fr_err_t first_err = FR_OK;
 #if FR_FEATURE_BYTES
   fr_bytes_mark_t bytes_mark;
@@ -324,7 +325,8 @@ fr_err_t fr_event_dispatch(fr_runtime_t *runtime) {
 
     previous_diag = runtime->diag;
     runtime->diag = NULL;
-    body_err = fr_vm_run_code_object(runtime, body, &result);
+    body_err =
+        fr_vm_run_code_object_at_depth(runtime, body, call_depth, &result);
     runtime->diag = previous_diag;
 #if FR_FEATURE_BYTES
     {
@@ -342,6 +344,10 @@ fr_err_t fr_event_dispatch(fr_runtime_t *runtime) {
 
   runtime->dispatching_event = false;
   return first_err;
+}
+
+fr_err_t fr_event_dispatch(fr_runtime_t *runtime) {
+  return fr_event_dispatch_at_depth(runtime, 0);
 }
 
 fr_err_t fr_event_clear_table(fr_runtime_t *runtime) {
