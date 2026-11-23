@@ -14,6 +14,9 @@ tags described in the "Releasing" section of CONTRIBUTING.md.
 - **Safe-point events count on top of the active program call depth.** A deep
   program interrupted by an event fails cleanly with `overflow (5)` when the
   combined calls pass the limit.
+- **`see` puts parentheses around a left-side zero-argument call.** Expressions
+  such as `(z:) + (y:)` print as `(z:) + y:` and parse back to the same code,
+  while nested argument calls stay within the expression depth limit.
 
 ## [0.1.23] - 2026-10-21
 

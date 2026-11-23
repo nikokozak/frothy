@@ -17452,6 +17452,17 @@ static void test_repl_see_source_form(void) {
         test_see_round_trip_line(
             "tick is fn [ 1 ]", "tock is fn [ (tick:) + 2 ]", "tock",
             "to tock [ (tick:) + 2 ]", true, 3));
+  CHECK("see round-trip paired zero-argument calls in binop",
+        test_see_round_trip_line(
+            "tick is fn [ 2 ]", "tock is fn [ (tick:) + (tick:) ]", "tock",
+            "to tock [ (tick:) + tick: ]", true, 4) &&
+            test_see_round_trip_line(
+                "f is fn with n [ n ]", "tock is fn [ (f: 1) + (f: 2) ]",
+                "tock", "to tock [ f: 1 + f: 2 ]", true, 3) &&
+            test_see_round_trip_line(
+                "f is fn with n [ n ]",
+                "p is fn [ f: f: f: f: f: f: 1 + f: 2 ]", "p",
+                "to p [ f: f: f: f: f: f: 1 + f: 2 ]", true, 3));
   CHECK("see source paren overrides precedence",
         fr_base_image_install(&runtime) == FR_OK &&
             fr_repl_eval_line(&runtime,

@@ -219,8 +219,11 @@ static fr_err_t fr_source_reduce_binop(fr_source_render_t *r,
                                        const char *symbol) {
   fr_source_frag_t lhs;
   fr_source_frag_t rhs;
+  const char *lhs_text = NULL;
+  size_t lhs_len = 0;
   uint16_t start = r->used;
-  bool rhs_splits = false;
+  bool rhs_open_call = false;
+  bool lhs_ends_colon = false;
   bool fence_lhs = false;
   bool fence_rhs = false;
 
@@ -231,12 +234,16 @@ static fr_err_t fr_source_reduce_binop(fr_source_render_t *r,
   lhs = r->stack[r->depth - 2];
   r->depth = (uint8_t)(r->depth - 2);
 
-  /* When the right side begins with a call, a reparse in argument position
-   * splits at this operator, which is exactly what an unfenced call on the
-   * left needs. Otherwise a left-side call would swallow the operator into
-   * its arguments and has to be fenced. */
-  rhs_splits = rhs.has_call && !rhs.parenthesize;
-  fence_lhs = lhs.parenthesize || (lhs.has_call && !rhs_splits);
+  /* When rhs starts an unfenced call (`g: ...`), an argument-bearing call on
+   * the left already stops before this operator unless lhs ends in a
+   * zero-argument `:` (`z:` or `f: z:`). Otherwise wrap a left-side call in
+   * parentheses, and pass rhs_open_call up for enclosing argument lists. */
+  lhs_text = &fr_source_render_arena[lhs.start];
+  lhs_len = strlen(lhs_text);
+  lhs_ends_colon = lhs_len > 0 && lhs_text[lhs_len - 1u] == ':';
+  rhs_open_call = rhs.has_call && !rhs.parenthesize;
+  fence_lhs = lhs.parenthesize ||
+              (lhs.has_call && (!rhs_open_call || lhs_ends_colon));
   fence_rhs = rhs.parenthesize;
 
   FR_TRY(fr_source_emit_operand(
@@ -246,8 +253,9 @@ static fr_err_t fr_source_reduce_binop(fr_source_render_t *r,
   FR_TRY(fr_source_putc(r, ' '));
   FR_TRY(fr_source_emit_operand(
       r, (fr_source_frag_t){.start = rhs.start, .parenthesize = fence_rhs}));
-  return fr_source_seal_frag(r, start, true, rhs_splits);
+  return fr_source_seal_frag(r, start, true, rhs_open_call);
 }
+
 
 static fr_err_t fr_source_reduce_call(fr_source_render_t *r,
                                       fr_source_name_t name,
