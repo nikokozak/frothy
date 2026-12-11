@@ -2,108 +2,229 @@
 
 [![CI](https://github.com/nikokozak/frothy/actions/workflows/ci.yml/badge.svg)](https://github.com/nikokozak/frothy/actions/workflows/ci.yml)
 
-Frothy is a small language for live-coding microcontrollers over a serial
-line. You define words and send them to the board; it evaluates them and
-answers back — no compile-flash-reboot loop, no toolchain to install, no
-filesystem to mount. It is built for people learning to program hardware and
-for anyone who wants a chip that talks back: the runtime is small enough to
-read end to end, and the language is small enough to keep in your head.
+Frothy is a small live language and bytecode runtime for ESP32 and RP2040
+microcontrollers. The compiler and interpreter run on the board. You send
+source code over `115200 8N1` USB serial while the chip keeps running.
 
-## Try Frothy in 60 seconds (no install)
+You can redefine functions in place while timers stay active, save definitions
+to flash with `save`, and inspect a saved board later with `words`, `see`, and
+`events`.
 
-Have an ESP32 DevKit V1 plugged in over USB and a recent Chrome or Edge
-on a desktop? You can be running Frothy without installing anything.
+- **Documentation and Guide:** [frothy.dev](https://frothy.dev/) · [Six-part Guide](https://frothy.dev/guide/)
+- **Browser tools (no local install):** [Flasher](https://app.frothy.dev/flash) · [Editor](https://app.frothy.dev/editor)
 
-1. **Flash** the firmware: [frothy flasher](https://frothy.dev/flash/).
-2. **Edit and run** code: [frothy editor](https://frothy.dev/editor/).
+## A short live session
 
-Both pages talk to the board over WebSerial. No Frothy install on your
-machine, no toolchain to set up.
+This session starts a 100 ms sensor loop, raises the threshold while the timer
+runs, replaces `sensor` in place to smooth readings, commits to flash, and
+inspects the saved code:
 
-Within a few seconds you'll be defining words and watching the board act on
-them — set a pin, blink the onboard LED, print a value — one line at a time,
-the way you'd talk to a REPL.
+```frothy
+threshold is 50
+sensor is fn [ adc.percent: $a0 ]
 
-## Develop on your machine
+sample is fn [
+  here level is sensor:
+  print.value: "sensor", level
+  if level > threshold [ led.on: ] else [ led.off: ]
+]
 
-For local development, anything you can do on the hosted pages plus
-deeper inspection, file editing, and CI:
+watch is fn [ every 100 [ sample: ] ]
+watch:
+```
+
+While `every 100` runs, the prompt stays open:
+
+```text
+! sensor:46
+! sensor:54
+> set threshold to 60
+ok
+> avg is 50
+ok
+> sensor is fn [ set avg to (avg * 3 + (adc.percent: $a0)) / 4 ; avg ]
+ok
+! sensor:50
+> boot is fn [ watch: ]
+ok
+> save
+ok
+> see sensor
+overlay code
+to sensor [ set avg to ((avg * 3) + adc.percent: $a0) / 4 ; avg ]
+ok
+```
+
+Because calls resolve top-level names dynamically, `watch` and `sample` use the
+new `sensor` function on the next tick without a reset or re-registration.
+
+## Try without a board (host REPL)
+
+You can test the language and live redefinition on your machine with only a C
+compiler (no microcontroller or board SDK required):
 
 ```sh
-# 1. Get the source.
 git clone https://github.com/nikokozak/frothy
 cd frothy
-
-# 2. Build the host CLI and put it on your PATH.
-#    `make cli` prints the exact export line for your machine; add it to
-#    ~/.zshrc (or ~/.bashrc) and restart the terminal to make it stick.
-make cli
-
-# 3. Install ESP-IDF (one-time, ~20 min, no sudo).
-frothy bootstrap
-
-# 4. Check the host setup.
-frothy doctor
-
-# 5. Flash a board (builds the firmware from source, then writes it over serial).
-frothy flash esp32_devkit_v1 --port /dev/cu.usbserial-0001
-
-# 6. Talk to the board.
-frothy connect --port /dev/cu.usbserial-0001
+make host-normal
+./build/host/frothy-host-normal
 ```
 
-Every verb prints `--help` with description, examples, and flags.
+Run a quick live redefinition at the `>` prompt:
 
-Stuck on any step? Run `frothy doctor` — it checks your setup and names the
-fix for each problem it finds. Most first-run snags (no board attached, wrong
-port, ESP-IDF not installed) show up there before anything else does.
+```text
+> bonus is 1
+ok
+> score is fn [ bonus + 2 ]
+ok
+> report is fn [ score: ]
+ok
+> report:
+3
+ok
+> score is fn [ bonus + 4 ]
+ok
+> report:
+5
+ok
+```
 
-The Seeed Studio XIAO ESP32C3 uses its USB Serial/JTAG console:
+## Quick start with a board
+
+### Option 1: Browser flasher and editor (recommended, no install)
+
+Requires desktop Chrome, Edge, or Opera (Web Serial). RP2040 boards download a
+UF2 file, so manual UF2 installation also works from Firefox or Safari.
+
+1. Connect a supported board over a USB data cable and open
+   [app.frothy.dev/flash](https://app.frothy.dev/flash).
+2. Flash the prebuilt firmware and select **Check Frothy**.
+3. Open [app.frothy.dev/editor](https://app.frothy.dev/editor) and select
+   **Connect**.
+
+### Option 2: Terminal CLI (macOS and Linux)
+
+Homebrew installs `frothy`, `esptool`, `picotool`, and prebuilt release
+firmware together:
 
 ```sh
-frothy flash seeed_xiao_esp32c3 --port /dev/cu.usbmodem1101
+brew install nikokozak/frothy/frothy
+frothy doctor
+frothy flash esp32_devkit_v1
+frothy connect
 ```
 
-Replace the example port with the board's port. If the board does not appear,
-hold BOOT, press RESET, then release BOOT to enter download mode.
+Replace `esp32_devkit_v1` with the CLI board ID from the table below. On Linux,
+add your user to the `dialout` group (Debian/Ubuntu) or `uucp` group
+(Arch/Fedora) if serial ports report permission denied.
 
-The `esp32c3_plain` profile includes Wi-Fi, BLE, GPIO, ADC, PWM, I2C, UART,
-and pulse output. Trace capture is unavailable because the C3 has no MCPWM
-capture peripheral. Libraries that require two CPU cores are unavailable.
-The profile disables Wi-Fi speed optimizations to leave RAM for Wi-Fi and BLE.
-This reduces Wi-Fi throughput.
+For multi-line `.fr` files, use `frothy send`:
 
-Wi-Fi access-point connections can be unstable while BLE is active.
-Call `ble.off:` before `wifi.host:` when the board hosts an access point.
-For simultaneous Wi-Fi and BLE use, prefer Wi-Fi station mode.
-See the [ESP-IDF coexistence limits](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32c3/api-guides/coexist.html).
-Simultaneous Wi-Fi and BLE use leaves little free heap. HTTPS/TLS is unverified.
-Use `mem heap` to check available memory before network operations.
+```sh
+mkdir my-sketch && cd my-sketch && frothy init
+frothy send main.fr --port /dev/cu.usbserial-0001
+```
 
-Deep-sleep GPIO wake supports GPIO0 through GPIO5. `$boot_button` cannot wake
-the C3 from deep sleep.
-See the [ESP-IDF sleep modes](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32c3/api-reference/system/sleep_modes.html#gpio-wakeup).
+`frothy send` packs each multi-line form onto one wire line, checks every line
+against the 511-byte limit before sending, and waits for `ok` after each form.
 
-The XIAO ESP32C3 has no programmable LED. `$led_builtin` and
-`$led_active_level` return `nil`; `led.on:` reports a type error.
-Use `blink` with an external LED and its GPIO number. The board defines
-`$a0` as GPIO2, `$sda` as GPIO6, `$scl` as GPIO7, and `$boot_button` as GPIO9.
-See the [Seeed pin map](https://wiki.seeedstudio.com/XIAO_ESP32C3_Getting_Started/).
+## Supported boards
 
-The RP2040 boards use Arduino-Pico 4.6.0 instead of ESP-IDF:
+| Board | CLI board ID | Chip | USB interface | `$led_builtin` | Radio | Image size |
+| --- | --- | --- | --- | --- | --- | --- |
+| ESP32 DevKit V1 | `esp32_devkit_v1` | ESP32 | USB-to-UART | LED pin | Wi-Fi, BLE | ~1.3 MB |
+| NodeMCU ESP-32S | `nodemcu_esp32s` | ESP32 | USB-to-UART | `nil` | Wi-Fi, BLE | ~1.3 MB |
+| Seeed Studio XIAO ESP32C3 | `seeed_xiao_esp32c3` | ESP32-C3 | USB Serial/JTAG | `nil` | Wi-Fi, BLE | ~1.4 MB |
+| Seeed Studio XIAO ESP32C6 | `seeed_xiao_esp32c6` | ESP32-C6 | USB Serial/JTAG | LED pin | Wi-Fi, BLE | ~1.6 MB |
+| Seeed Studio XIAO ESP32S3 | `seeed_xiao_esp32s3` | ESP32-S3 | USB Serial/JTAG | LED pin | Wi-Fi, BLE | ~1.3 MB |
+| Seeed Studio XIAO RP2040 | `seeed_xiao_rp2040` | RP2040 | Native USB | LED pin | none | 430 KB UF2 |
+| Arduino Nano RP2040 Connect | `arduino_nano_rp2040_connect` | RP2040 | Native USB | LED pin | Wi-Fi, BLE | 591 KB UF2 |
+
+Board notes:
+
+- **3.3 V logic only.** Do not apply 5 V to any GPIO or ADC pin.
+- **No onboard LED on `nodemcu_esp32s` and `seeed_xiao_esp32c3`.**
+  `$led_builtin` is `nil` on those boards, so `led.*` raises a type error. Use
+  `gpio.write:` with an external LED or stream `print.value:` over serial.
+- **USB Serial/JTAG boards (`seeed_xiao_esp32c3`, `seeed_xiao_esp32c6`,
+  `seeed_xiao_esp32s3`)** have no hardware flow control. Use `frothy send` or
+  the browser editor for multi-line code instead of pasting large blocks into
+  `frothy connect`.
+- **`seeed_xiao_esp32c3`** omits `trace.*` (no MCPWM capture peripheral) and
+  has a smaller pending-code budget (1,114 bytes). Call `ble.off:` before
+  `wifi.host:` when hosting an access point, and use `mem` to check free heap
+  before combined Wi-Fi and BLE use. Deep-sleep GPIO wake supports GPIO0
+  through GPIO5.
+- **ESP32 safe boot:** After reset, ESP32 boards print
+  `boot: Ctrl-C or BOOT skips saved code` and wait 600 ms. Send Ctrl-C or tap
+  BOOT during that window to skip a broken `boot` function. Do not hold BOOT
+  through reset, because GPIO0 selects the ROM bootloader.
+- **RP2040 boards:** BLE on `arduino_nano_rp2040_connect` requires NINA
+  firmware 3.0.0 or newer. RP2040 boards omit `uart.*`, `trace.*`, `pulse.*`,
+  `sleep.*`, `watchdog.*`, and `console.uart:`. See
+  [frothy.dev/boards/](https://frothy.dev/boards/) for full details.
+
+## Memory model and limits
+
+- **31-bit signed integers only.** Numbers span `-1,073,741,824` to
+  `1,073,741,823`, with checked bitwise operators (`&`, `|`, `^`, `~`, `<<`,
+  `>>`). There is no floating-point type.
+- **Fixed compile-time tables, no garbage collector.** An ESP32 holds 256 user
+  slots (192 on RP2040), 128 object entries (96 on RP2040), and 4,096 bytes of
+  RAM Text space. When a table fills up, the board stops the form with
+  `error: capacity exceeded (4)` and names the table.
+- **Use `buffer:` inside loops.** Fresh `Text` values keep an object entry
+  until the next `save`, `clear`, or reboot. A `buffer:` reserves fixed bytes
+  once and updates them in place with `buffer.set:` and `buffer.append:`.
+- **Radio heap:** Core language operations use fixed tables, while Wi-Fi and
+  BLE stacks use target heap. Run `mem` at the prompt to check live table usage
+  and free heap. Full per-board caps live at
+  [frothy.dev/limits/](https://frothy.dev/limits/).
+
+## Console I/O and UART routing
+
+- **`print.value: "label", int`** writes `label:<int>\n` directly to serial
+  without allocating `Text` or `Bytes`. Event handlers prefix async lines with
+  `! `. The browser editor **Plot** tab charts these lines live.
+- **`console.read-line:`** reads one line from the active console as temporary
+  `Bytes` without evaluating it as Frothy source. Copy it with `text.pack:` or
+  into a `buffer:` if you need to keep it past the current form.
+- **`console.uart: tx, rx, baud`** moves the live REPL onto another 3.3 V UART
+  pair (use a level converter such as a MAX3232 for true RS-232 voltages). Put
+  it in `boot` and run `save` to persist the route, or run `console.default:`
+  to return to the default console.
+
+## Editors and tools
+
+| Tool | Details |
+| --- | --- |
+| **Browser editor** | [app.frothy.dev/editor](https://app.frothy.dev/editor) connects over Web Serial with Run Line/File, Plot, live Controls, and local agent audition. |
+| **Terminal and any editor** | Edit `.fr` files locally, send them with `frothy send`, and use `frothy connect` or any `115200 8N1` serial monitor (`screen`, `tio`). |
+| **VS Code extension** | Install **Frothy** (publisher `NikolaiKozak`), or build version `0.5.4` from source with `make vsix` and install `editors/vscode/frothy-0.5.4.vsix`. |
+
+## Build firmware from source
+
+Building the CLI or custom firmware from this repository requires Go (for the
+CLI) and the target SDK:
+
+```sh
+git clone https://github.com/nikokozak/frothy
+cd frothy
+make cli
+frothy bootstrap    # installs ESP-IDF under ~/.froth/ (~20 min, no sudo)
+frothy doctor
+frothy flash esp32_devkit_v1 --port /dev/cu.usbserial-0001
+```
+
+RP2040 source builds use Arduino-Pico `4.6.0` instead of ESP-IDF:
 
 ```sh
 arduino-cli core install rp2040:rp2040@4.6.0 \
   --additional-urls https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
-```
-
-The XIAO needs only that core:
-
-```sh
 frothy flash seeed_xiao_rp2040
 ```
 
-The Nano's NINA radio also needs its pinned libraries:
+`arduino_nano_rp2040_connect` also requires its pinned NINA libraries:
 
 ```sh
 arduino-cli lib install \
@@ -111,153 +232,35 @@ arduino-cli lib install \
 frothy flash arduino_nano_rp2040_connect
 ```
 
-The XIAO uses the radio-free RP2040 profile. The Nano profile includes Wi-Fi,
-HTTP/TCP, and BLE observer/broadcaster words. BLE needs NINA firmware 3.0.0 or
-newer; update it with Arduino IDE's Firmware Updater if `ble.on:` reports
-`unsupported`. Radio-free RP2040 profiles do not pull in the NINA libraries.
+## Codebase layout and footprint
 
-## Write your first Frothy program
+The core C runtime in `src/` contains about 32,000 lines across 25 `.c` files
+and 24 `.h` files with no external C runtime dependencies beyond standard
+headers and the target SDK.
 
-```sh
-mkdir my-sketch && cd my-sketch && frothy init
-# Edit main.fr in your favorite editor.
-frothy send main.fr --port /dev/cu.usbserial-0001
-```
+To read the kernel end to end, follow these files in order:
+`src/tagged.h` -> `src/slot.h` -> `src/parse.c` -> `src/compile.c` ->
+`src/vm.c` -> `src/repl.c` -> `src/persist.c`.
 
-Or stay interactive — `frothy connect` opens a REPL where you type
-Frothy lines directly at the board.
-
-A first Frothy program defines a word and runs it. The board answers on the
-next line:
-
-```
--- Define a word with `to`, then call it with a trailing colon.
-to greet [ "hello from your board" ]
-greet:
--- greet: answers  "hello from your board"
-
--- Blink the onboard LED five times, 200 ms on and 200 ms off.
-blink: $led_builtin, 5, 200
-```
-
-Inside `[...]`, put each expression on its own line and no ending punctuation
-is needed. Use `;` only when you want several expressions on the same line.
-
-Words you define stick around on the board, so you build a program by
-teaching the chip one word at a time.
-
-### Print numeric samples
-
-`print:` accepts an integer, Text, Bytes, or a buffer. Foreground output has no automatic
-newline. Use `print.value:` for a complete named integer line:
-
-```frothy
-repeat 10 as light [
-  print.value: "light", light
-  wait: 100
-]
-```
-
-Each call writes `light:0`, `light:1`, and so on, followed by LF. Both operations
-return nil. Integer output uses a fixed local array and creates no Text or Bytes.
-A label has 1 to 48 bytes: a letter or `_` first, then letters, digits, `_`,
-`.` or `-`.
-
-Event handlers add the existing `! ` prefix and terminate each line.
-A `print.value:` call cannot be interrupted by another VM event between its
-label and value. Serial writes can still block or fail after partial output.
-Use complete lines when foreground code and event handlers both write output.
-
-### Read a console line as data
-
-`console.read-line:` blocks for one line from the active console and returns
-it as data instead of evaluating it as Frothy source. It removes the line
-ending; Ctrl-C interrupts the read.
-
-```frothy
-to echo-once [
-  here line is console.read-line:
-  print: line
-  print: "\n"
-]
-```
-
-The result is volatile `Bytes`, so consume it during the current evaluation or
-loop iteration. Copy a value you need to keep into `Text` explicitly:
-
-```frothy
-answer is text.pack: console.read-line:
-```
-
-This is for printable, line-oriented data on the human console, including a
-console moved with `console.uart:`. For arbitrary binary data or an independent
-device connection, use `uart.read-byte:` and `uart.available:` instead.
-
-### Move the live console to another UART
-
-Frothy's REPL can run over any suitable 3.3 V UART pair, not only the board's
-USB or boot-serial connection. This moves the next reply and all later input
-to TX 25, RX 34 at 1200 baud:
-
-```frothy
-console.uart: 25, 34, 1200
-```
-
-To make that route part of a project, put it in `boot` and save normally:
-
-```frothy
-to boot [
-  console.uart: 25, 34, 1200
-]
-save
-```
-
-On every reset the board first starts on its fixed default console and opens a
-600 ms safe-boot window. Send Ctrl-C or, after resetting normally, tap BOOT
-during that window to skip the saved project and keep the default console. Do
-not hold BOOT through reset: GPIO0 also selects the ESP32 ROM bootloader.
-`console.default:` returns a live session to the board default, and
-`console.info:` prints the active route.
-
-`clear` does not disrupt the live connection. If you then `save` and reboot,
-the cleared project no longer contains the saved `boot` reroute, so the board
-stays on its default console.
-
-ESP32 GPIO is 3.3 V logic. A device with true RS-232 voltage levels needs a
-level converter such as a MAX3232; do not connect RS-232 lines directly to the
-board.
-
-## Edit Frothy code
-
-| Where you edit | How |
-|---|---|
-| **Any text editor** | Write a `.fr` file. Send it with `frothy send file.fr --port …` or watch it on the device with `frothy connect`. |
-| **VS Code** | Build the 0.5.1 extension with `make vsix`, then install `editors/vscode/frothy-0.5.1.vsix`. Adds syntax, Run Form/File, live words, diagnostics, and serial session controls. |
-| **In the browser** | Open the [frothy editor](https://frothy.dev/editor/). WebSerial talks to the chip directly; sketches autosave locally. |
-
-## How Frothy is put together
-
-Frothy's runtime stays small enough to read end to end:
-
-- `src/`: core runtime, parser, compiler, VM, image, persistence, slots, tagged values.
-- `profiles/`: feature and capacity choices per target class.
-- `boards/`: physical board definitions and pins.
-- `targets/`: host, ESP-IDF, and Arduino-RP2040 platform glue.
+- `src/`: core runtime, parser, compiler, VM, image, persistence, slots, and
+  tagged values.
+- `profiles/`: compile-time feature and table-capacity profiles per target.
+- `boards/`: physical board definitions and pin constants.
+- `targets/`: host, ESP-IDF, and Arduino-RP2040 platform implementations.
 - `cmd/frothy-session/`: the `frothy` CLI (Go).
-- `editors/vscode/`: the VS Code extension for serial sessions and source tools.
-- `tools/build-flasher-bundle.sh`: builds firmware segments and their browser
-  manifest; the browser flasher itself belongs to Frothy App.
-- `test/`: core C tests, Unity tests, transcript replays, and library e2e fixtures.
+- `editors/vscode/`: the VS Code extension.
+- `tools/build-flasher-bundle.sh`: builds firmware segments and `manifest.json`
+  for the web flasher.
+- `test/`: core C tests, Unity tests, transcript replays, and library e2e
+  fixtures.
 
-The first interface is a human serial session — `cat`, `screen`,
-`tio`, or any terminal can drive a Frothy board directly. The CLI and
-the web tools are conveniences, not a private control plane.
+Human serial interaction is the primary interface. The CLI, VS Code extension,
+and browser editor all talk to the same plain serial prompt.
 
 ## Tests and checks
 
-Run `make help` to see the common make targets.
-The check surface is the core C suite, 10 Unity binaries, transcript replays,
-the library e2e fixture, Go packages, and the VS Code TypeScript suite.
+Run `make help` to list common targets. The standard check suite covers C,
+transcript replays, Go, and the VS Code extension:
 
 ```sh
 make test                                # core C suite
@@ -265,26 +268,21 @@ make test-unity                          # Unity host binaries
 make test-host-normal                    # roomy host profile
 make test-esp32-plain-host-transcript    # ESP32 transcript replay
 make test-lib-e2e                        # library extension e2e fixture
-go test ./cmd/... ./internal/...         # Go packages
+go test ./cmd/... ./internal/...         # Go CLI packages
 (cd editors/vscode && npm test)          # VS Code extension
 ```
 
 ## Status
 
-Frothy is in active rewrite. Module 0.1 (talk to your board) and 0.2
-(tier-3, editor surface, network) have shipped. Module 0.3 (editor
-pivot + hardening) is in progress; the web editor, web flasher, CLI
-bootstrap, and curated `--help` story landed in this round.
+Frothy is pre-alpha (`v0.1.24`). The saved flash image format can still change
+between releases, so keep `.fr` files as your source backup.
 
-Frothy is built for teaching the feel of hardware. The loop from idea to a
-chip doing something is seconds long, the whole language fits on a page, and
-nothing you write can leak memory or fragment its way to a mysterious crash —
-Frothy programs never allocate at all. It aims to be the shortest path from
-"I have a board" to "I made it do something," whether that's in a classroom, a
-workshop, or your own first afternoon with a microcontroller.
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions, test commands,
+and the native naming charter. Report bugs or propose boards and libraries on
+[GitHub Issues](https://github.com/nikokozak/frothy/issues/new/choose).
 
 ## License
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks, and PR guidance.
 
 Frothy is released under the [MIT License](LICENSE).

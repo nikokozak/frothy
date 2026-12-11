@@ -5,23 +5,26 @@ build, and explain.
 
 ## Getting Set Up
 
-Clone the repo and build the local CLI:
+Clone the repo and build the local host REPL (only a C compiler is needed for
+core language and VM work):
 
 ```sh
 git clone https://github.com/nikokozak/frothy
 cd frothy
-make cli
+make host-normal
+./build/host/frothy-host-normal
 ```
 
-Then use the CLI to install and check the host tools:
+To build the `frothy` CLI and target firmware, install Go and run:
 
 ```sh
+make cli
 frothy bootstrap
 frothy doctor
 ```
 
 `frothy bootstrap` installs ESP-IDF under your user account; do not use `sudo`.
-See `README.md` for the full walkthrough.
+See `README.md` for RP2040 Arduino-Pico setup and full build details.
 
 ## Running The Checks
 
@@ -76,29 +79,25 @@ new native against it before adding the row:
 
 ## Releasing And Firmware Bundles
 
-The website and Frothy App consume the web flasher's firmware files from this
-repo. Firmware files carry embedded build timestamps and are never
-byte-identical between builds, so "update it" always means "rebuild and
-re-vendor", never "diff the bytes". Browser editor and serial-client source
-belong to Frothy App; its package builds produce the standalone bundles still
-vendored by frothy.dev.
+Frothy App (`app.frothy.dev`) owns the browser editor, serial client, and web
+flasher, and consumes the prebuilt firmware bundle produced by this repo.
+Firmware files carry embedded build timestamps and are never byte-identical
+between builds, so updating a bundle always means rebuilding and replacing the
+output directory rather than diffing binary files.
 
 **Version scheme.** `vX.Y.Z` git tags are the project release. The VS Code
 extension keeps its own `package.json` version.
 
-**Update the flasher firmware** on a site checkout (needs ESP-IDF via
-`frothy bootstrap` and the pinned Arduino-Pico core):
+**Build the flasher firmware bundle** into a target output directory (requires
+ESP-IDF via `frothy bootstrap` and the pinned Arduino-Pico core):
 
 ```sh
-tools/build-flasher-bundle.sh ~/Developer/frothy-site/static/test/flash/firmware
+tools/build-flasher-bundle.sh /path/to/frothy-app/priv/static/firmware
 ```
 
 This discovers every official firmware board, runs its normal build, packages
 either ESP-IDF's generated flash segments or the target's declared UF2, and
 writes one flasher `manifest.json` with the build version from `git describe`.
-
-This command writes firmware only. Refresh frothy.dev's serial-client bundle
-from Frothy App as documented beside the site's flasher assets.
 
 **Cut a release.** Update `CHANGELOG.md`, then tag and push:
 
@@ -109,8 +108,8 @@ git push origin v0.1.0
 
 The push triggers `.github/workflows/release.yml`, which builds the same
 flasher bundle and `make vsix`, then attaches the manifest, firmware files, and
-`.vsix` to a GitHub release. Re-vendor the site bundles from the tagged commit
-so the live site matches the release.
+`.vsix` to a GitHub release. Update the firmware bundle in Frothy App from the
+tagged commit so the hosted web flasher matches the release.
 
 **Publish the CLI through Homebrew** only after that tag archive is reachable.
 Render the proven formula template with the real release values:
@@ -138,6 +137,16 @@ development and custom firmware builds still require the Frothy source and the
 selected board toolchain. Publishing the tap is a separate authorized release
 action, never part of an ordinary code push.
 
-## Where To Talk
+## Where To Contribute And Talk
 
-Use GitHub issues for bugs, feature requests, and design questions.
+Good places to start contributing:
+
+- **Hardware reports:** test a supported board and file any board-specific bug
+  with the `status` output and the smallest failing program.
+- **New board definitions:** add pins and profile wiring under `boards/` for
+  another ESP32 or RP2040 board.
+- **Libraries:** write pure-Frothy libraries or native C extensions with
+  `lib.toml` for sensors, displays, and actuators.
+
+Use [GitHub Issues](https://github.com/nikokozak/frothy/issues/new/choose) for
+bug reports, feature requests, and design questions.
