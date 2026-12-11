@@ -1,0 +1,74 @@
+/*
+ * Browser host profile for core Frothy in WebAssembly.
+ *
+ * This profile inherits host_normal and raises code, cell, slot, and stack
+ * limits to match esp32_plain. It turns off board peripheral and network
+ * modules that have no physical backing in a browser tab.
+ */
+
+#pragma once
+
+#include "host_normal.h"
+
+#undef FR_PROFILE_MAX_SLOTS
+#define FR_PROFILE_MAX_SLOTS 512
+
+#undef FR_PROFILE_TOTAL_IMAGE_BYTES
+#define FR_PROFILE_TOTAL_IMAGE_BYTES 1024
+
+#undef FR_PROFILE_MAX_DEFINITION_INSTRUCTION_BYTES
+#define FR_PROFILE_MAX_DEFINITION_INSTRUCTION_BYTES 1024
+
+#undef FR_PROFILE_RAM_CODE_BYTES
+#define FR_PROFILE_RAM_CODE_BYTES 4608
+
+#undef FR_PROFILE_MAX_SOURCE_RENDER_BYTES
+#define FR_PROFILE_MAX_SOURCE_RENDER_BYTES 4096
+
+#undef FR_PROFILE_MAX_STACK_DEPTH
+#define FR_PROFILE_MAX_STACK_DEPTH 48
+
+#undef FR_PROFILE_CODE_OBJECT_TABLE_SIZE
+#define FR_PROFILE_CODE_OBJECT_TABLE_SIZE 512
+
+#undef FR_PROFILE_OBJECT_TABLE_SIZE
+#define FR_PROFILE_OBJECT_TABLE_SIZE 128
+
+#undef FR_PROFILE_MAX_CELL_WORDS
+#define FR_PROFILE_MAX_CELL_WORDS 128
+
+#undef FR_PROFILE_MAX_CELL_LENGTH
+#define FR_PROFILE_MAX_CELL_LENGTH 32
+
+#undef FR_PROFILE_MAX_CALL_DEPTH
+#define FR_PROFILE_MAX_CALL_DEPTH 24
+
+#undef FR_PROFILE_MAX_OVERLAY_NAMES
+#define FR_PROFILE_MAX_OVERLAY_NAMES 256
+
+#undef FR_FEATURE_HANDLES
+#define FR_FEATURE_HANDLES 0
+
+#undef FR_PROFILE_MAX_HANDLES
+#define FR_PROFILE_MAX_HANDLES 0
+
+#undef FR_FEATURE_PWM
+#define FR_FEATURE_PWM 0
+
+#undef FR_FEATURE_I2C
+#define FR_FEATURE_I2C 0
+
+#undef FR_FEATURE_UART
+#define FR_FEATURE_UART 0
+
+#undef FR_FEATURE_NET
+#define FR_FEATURE_NET 0
+
+#undef FR_FEATURE_POWER
+#define FR_FEATURE_POWER 0
+
+#undef FR_FEATURE_TRACE
+#define FR_FEATURE_TRACE 0
+
+#undef FR_FEATURE_PULSE
+#define FR_FEATURE_PULSE 0

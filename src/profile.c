@@ -521,7 +521,7 @@ const char *fr_profile_names_mode(void) {
 }
 
 const char *fr_profile_storage_mode(void) {
-#if FR_FEATURE_PERSISTENCE
+#if FR_FEATURE_PERSISTENCE && !defined(FR_HOST_WASM)
   return "eeprom";
 #else
   return "volatile";

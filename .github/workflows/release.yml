@@ -71,8 +71,8 @@ jobs:
 
       - name: Build browser WebAssembly runtime
         run: |
-          make WASI_SDK_PATH="$HOME/.wasi-sdk/wasi-sdk-34.0-x86_64-linux" host-normal-wasm
-          cp build/host-wasm/frothy-host-normal.wasm "dist-release/frothy-${GITHUB_REF_NAME}.wasm"
+          make WASI_SDK_PATH="$HOME/.wasi-sdk/wasi-sdk-34.0-x86_64-linux" host-browser-wasm
+          cp build/host-wasm/frothy-host-browser.wasm "dist-release/frothy-${GITHUB_REF_NAME}.wasm"
 
       - name: Build VS Code extension
         run: make vsix

@@ -7,6 +7,9 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef FR_HOST_WASM
+#include <time.h>
+#endif
 
 enum {
   FR_HOST_MAX_PIN = 39,
@@ -19,9 +22,9 @@ enum {
 #endif
 };
 
+#ifndef FR_HOST_WASM
 static uint8_t fr_host_gpio_values[FR_HOST_MAX_PIN + 1];
 static uint32_t fr_host_millis;
-#ifndef FR_HOST_WASM
 static uint16_t fr_host_micros_remainder;
 #endif
 
@@ -308,8 +311,9 @@ fr_err_t fr_platform_delay_ms(uint16_t ms) {
   if (ms > 0) {
     fr_wasm_sleep_ms((uint32_t)ms);
   }
-#endif
+#else
   fr_host_millis += ms;
+#endif
   return FR_OK;
 }
 
@@ -368,6 +372,11 @@ fr_err_t fr_platform_micros(uint32_t *out_us) {
 void fr_platform_yield(void) {}
 
 fr_err_t fr_platform_gpio_mode(uint16_t pin, uint16_t mode) {
+#ifdef FR_HOST_WASM
+  (void)pin;
+  (void)mode;
+  return FR_ERR_UNSUPPORTED;
+#else
   if (pin > FR_HOST_MAX_PIN) {
     return FR_ERR_DOMAIN;
   }
@@ -381,9 +390,15 @@ fr_err_t fr_platform_gpio_mode(uint16_t pin, uint16_t mode) {
   }
 #endif
   return FR_OK;
+#endif
 }
 
 fr_err_t fr_platform_gpio_write(uint16_t pin, uint16_t value) {
+#ifdef FR_HOST_WASM
+  (void)pin;
+  (void)value;
+  return FR_ERR_UNSUPPORTED;
+#else
   if (pin > FR_HOST_MAX_PIN) {
     return FR_ERR_DOMAIN;
   }
@@ -395,9 +410,15 @@ fr_err_t fr_platform_gpio_write(uint16_t pin, uint16_t value) {
 
   fr_host_gpio_values[pin] = value == 0 ? 0 : 1;
   return FR_OK;
+#endif
 }
 
 fr_err_t fr_platform_gpio_read(uint16_t pin, uint16_t *out_value) {
+#ifdef FR_HOST_WASM
+  (void)pin;
+  (void)out_value;
+  return FR_ERR_UNSUPPORTED;
+#else
   if (out_value == NULL) {
     return FR_ERR_INVALID;
   }
@@ -407,9 +428,15 @@ fr_err_t fr_platform_gpio_read(uint16_t pin, uint16_t *out_value) {
 
   *out_value = fr_host_gpio_values[pin];
   return FR_OK;
+#endif
 }
 
 fr_err_t fr_platform_adc_read(uint16_t pin, uint16_t *out_value) {
+#ifdef FR_HOST_WASM
+  (void)pin;
+  (void)out_value;
+  return FR_ERR_UNSUPPORTED;
+#else
   if (out_value == NULL) {
     return FR_ERR_INVALID;
   }
@@ -420,6 +447,7 @@ fr_err_t fr_platform_adc_read(uint16_t pin, uint16_t *out_value) {
 
   *out_value = 512;
   return FR_OK;
+#endif
 }
 
 fr_err_t fr_platform_poll_interrupt(fr_runtime_t *runtime) {
@@ -3330,8 +3358,20 @@ fr_err_t fr_platform_write_text(const char *text) {
 /* xorshift32 (Marsaglia 13/17/5). Zero state locks; the seed setter swaps 0
  * to 1 to avoid it. */
 static uint32_t fr_host_random_state = 1;
+#ifdef FR_HOST_WASM
+static bool fr_host_random_seeded = false;
+#endif
 
 uint32_t fr_platform_random_next(void) {
+#ifdef FR_HOST_WASM
+  if (!fr_host_random_seeded) {
+    uint32_t wall = (uint32_t)time(NULL);
+    uint32_t mono = (uint32_t)fr_wasm_now_us();
+    uint32_t seed = (wall * 2654435761u) ^ mono ^ 0x9e3779b9u;
+    fr_host_random_state = seed == 0u ? 1u : seed;
+    fr_host_random_seeded = true;
+  }
+#endif
   uint32_t state = fr_host_random_state;
   state ^= state << 13;
   state ^= state >> 17;
@@ -3342,6 +3382,9 @@ uint32_t fr_platform_random_next(void) {
 
 void fr_platform_random_seed(uint32_t seed) {
   fr_host_random_state = seed == 0u ? 1u : seed;
+#ifdef FR_HOST_WASM
+  fr_host_random_seeded = true;
+#endif
 }
 #endif
 
