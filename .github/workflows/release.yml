@@ -47,8 +47,32 @@ jobs:
           arduino-cli lib install \
             WiFiNINA@2.1.1 ArduinoBLE@2.1.0 Arduino_SpiNINA@0.0.2
 
+      - name: Cache wasi-sdk
+        uses: actions/cache@v4
+        with:
+          path: ~/.wasi-sdk/wasi-sdk-34.0-x86_64-linux
+          key: ${{ runner.os }}-wasi-sdk-34.0
+
+      - name: Install wasi-sdk
+        run: |
+          if [ ! -x "$HOME/.wasi-sdk/wasi-sdk-34.0-x86_64-linux/bin/clang" ]; then
+            mkdir -p "$HOME/.wasi-sdk"
+            curl -fsSL \
+              https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
+              -o /tmp/wasi-sdk-34.0-x86_64-linux.tar.gz
+            echo "b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4  /tmp/wasi-sdk-34.0-x86_64-linux.tar.gz" \
+              | sha256sum -c -
+            tar -xzf /tmp/wasi-sdk-34.0-x86_64-linux.tar.gz -C "$HOME/.wasi-sdk"
+            rm -f /tmp/wasi-sdk-34.0-x86_64-linux.tar.gz
+          fi
+
       - name: Build web flasher bundle
         run: tools/build-flasher-bundle.sh dist-release
+
+      - name: Build browser WebAssembly runtime
+        run: |
+          make WASI_SDK_PATH="$HOME/.wasi-sdk/wasi-sdk-34.0-x86_64-linux" host-normal-wasm
+          cp build/host-wasm/frothy-host-normal.wasm "dist-release/frothy-${GITHUB_REF_NAME}.wasm"
 
       - name: Build VS Code extension
         run: make vsix
@@ -70,6 +94,7 @@ jobs:
           test "$segment_count" = "$1"
           test "$uf2_count" = "$2"
           test "$vsix_count" = 1
+          test -f "dist-release/frothy-${GITHUB_REF_NAME}.wasm"
           test -f dist-release/manifest.json
           firmware_files=(dist-release/*-*-0x*.bin dist-release/*.uf2)
           tar -czf "dist-release/frothy-firmware-${GITHUB_REF_NAME}.tar.gz" \

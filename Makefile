@@ -506,6 +506,10 @@ $(FR_RELEASE_STAMP): | $(BUILD_DIR)
 	rm -f $(BUILD_DIR)/release-*.stamp
 	touch $@
 
+$(BUILD_DIR)/wasm-config-%.stamp: | $(BUILD_DIR)
+	rm -f $(BUILD_DIR)/wasm-config-*.stamp $(FROTHY_BINARY)
+	touch $@
+
 # Bake base/core.frothy into a C object the boot compiler reads. Hex encoding
 # only -- the same compiler that handles REPL input compiles these bytes. The
 # generated files live under build/ and are never checked in.
@@ -571,6 +575,25 @@ test-host-normal: ## Run the core C suite with the host_normal profile.
 host-normal:
 	$(MAKE) BOARD=host PROFILE=host_normal \
 		FROTHY_BINARY=build/host/frothy-host-normal frothy
+
+WASI_SDK_VERSION ?= 34.0
+WASI_SDK_HOST ?= $(if $(filter Darwin,$(shell uname -s)),$(if $(filter arm64,$(shell uname -m)),arm64-macos,x86_64-macos),$(if $(filter aarch64 arm64,$(shell uname -m)),arm64-linux,x86_64-linux))
+WASI_SDK_PATH ?= $(HOME)/.wasi-sdk/wasi-sdk-$(WASI_SDK_VERSION)-$(WASI_SDK_HOST)
+WASM_STACK_BYTES ?= 262144
+WASM_CONFIG_ID = $(shell printf '%s %s' '$(WASI_SDK_PATH)' '$(WASM_STACK_BYTES)' | cksum | awk '{print $$1 "-" $$2}')
+
+host-normal-wasm: ## Build the host_normal WASI WebAssembly runtime using wasi-sdk.
+	@test -x "$(WASI_SDK_PATH)/bin/clang" || { \
+		printf 'host-normal-wasm: clang not found under WASI_SDK_PATH=%s\n' "$(WASI_SDK_PATH)" >&2; \
+		exit 2; \
+	}
+	$(MAKE) BOARD=host PROFILE=host_normal \
+		BUILD_DIR=build/host-wasm \
+		CC="$(WASI_SDK_PATH)/bin/clang --sysroot=$(WASI_SDK_PATH)/share/wasi-sysroot" \
+		TARGET_BUILD_DEPS="build/host-wasm/wasm-config-$(WASM_CONFIG_ID).stamp" \
+		CFLAGS="-Os -DFR_HOST_WASM=1" \
+		LDFLAGS="-Wl,-z,stack-size=$(WASM_STACK_BYTES)" \
+		FROTHY_BINARY=build/host-wasm/frothy-host-normal.wasm frothy
 
 examples: host-normal ## Run host-safe examples through the host_normal REPL.
 	tools/run-examples.sh
@@ -1253,4 +1276,4 @@ vsix: ## Build the VS Code extension package.
 clean: ## Remove generated build outputs.
 	rm -rf build frothy test/test test/test-host-normal test/fixtures/projects/*/.frothy
 
-.PHONY: print-native-budget test-native-budget test-buffers-off test-profile-hashes test test-esp-idf-console-boundary test-esp-idf-i2c-timeout test-unity test-ble-host _test-ble-host-run help artifacts flash wipe-persist test-host-normal host-normal examples examples-manifest check-examples-manifest host-normal-events host-normal-no-native-signatures test-host-normal-transcript test-host-normal-event-transcript test-host-normal-trace-transcript test-host-normal-pulse-transcript test-host-normal-no-native-signatures-transcript test-host-normal-profile test-lib-e2e esp32-plain-host test-esp32-plain-host-transcript seeed-xiao-host test-seeed-xiao-host-transcript frothy-host-command cli install-host test-install-host print-config print-target-facts vsix clean
+.PHONY: print-native-budget test-native-budget test-buffers-off test-profile-hashes test test-esp-idf-console-boundary test-esp-idf-i2c-timeout test-unity test-ble-host _test-ble-host-run help artifacts flash wipe-persist test-host-normal host-normal host-normal-wasm examples examples-manifest check-examples-manifest host-normal-events host-normal-no-native-signatures test-host-normal-transcript test-host-normal-event-transcript test-host-normal-trace-transcript test-host-normal-pulse-transcript test-host-normal-no-native-signatures-transcript test-host-normal-profile test-lib-e2e esp32-plain-host test-esp32-plain-host-transcript seeed-xiao-host test-seeed-xiao-host-transcript frothy-host-command cli install-host test-install-host print-config print-target-facts vsix clean

@@ -21,7 +21,26 @@ enum {
 
 static uint8_t fr_host_gpio_values[FR_HOST_MAX_PIN + 1];
 static uint32_t fr_host_millis;
+#ifndef FR_HOST_WASM
 static uint16_t fr_host_micros_remainder;
+#endif
+
+#ifdef FR_HOST_WASM
+/*
+ * Browser host imports supplied by the WebAssembly worker shim:
+ * - interrupt_requested(): clears and returns non-zero once per Ctrl-C.
+ *   While blocked in WASI fd_read, the shim also wakes fd_read and delivers
+ *   byte 0x03 so console.read-line: returns cleanly.
+ * - sleep_ms(ms): sleeps up to ms milliseconds and wakes early on Ctrl-C.
+ * - now_us(): returns monotonic microseconds since runtime start.
+ */
+__attribute__((import_module("frothy"), import_name("interrupt_requested")))
+extern uint32_t fr_wasm_interrupt_requested(void);
+__attribute__((import_module("frothy"), import_name("sleep_ms")))
+extern void fr_wasm_sleep_ms(uint32_t ms);
+__attribute__((import_module("frothy"), import_name("now_us")))
+extern uint64_t fr_wasm_now_us(void);
+#endif
 
 fr_err_t fr_platform_restart(void) { return FR_ERR_UNSUPPORTED; }
 
@@ -285,16 +304,39 @@ static fr_err_t fr_host_uart_entry(uint16_t platform_index,
 #endif
 
 fr_err_t fr_platform_delay_ms(uint16_t ms) {
+#ifdef FR_HOST_WASM
+  if (ms > 0) {
+    fr_wasm_sleep_ms((uint32_t)ms);
+  }
+#endif
   fr_host_millis += ms;
   return FR_OK;
 }
 
 fr_err_t fr_platform_delay_us(uint16_t us) {
+#ifdef FR_HOST_WASM
+  if (us > 0) {
+    uint64_t deadline = fr_wasm_now_us() + (uint64_t)us;
+
+    for (;;) {
+      uint64_t now = fr_wasm_now_us();
+
+      if (now >= deadline) {
+        break;
+      }
+      if ((deadline - now) >= 1000u) {
+        fr_wasm_sleep_ms((uint32_t)((deadline - now) / 1000u));
+      }
+    }
+  }
+  return FR_OK;
+#else
   uint32_t elapsed = (uint32_t)fr_host_micros_remainder + us;
 
   fr_host_millis += elapsed / 1000u;
   fr_host_micros_remainder = (uint16_t)(elapsed % 1000u);
   return FR_OK;
+#endif
 }
 
 fr_err_t fr_platform_millis(uint32_t *out_ms) {
@@ -302,7 +344,11 @@ fr_err_t fr_platform_millis(uint32_t *out_ms) {
     return FR_ERR_INVALID;
   }
 
+#ifdef FR_HOST_WASM
+  *out_ms = (uint32_t)(fr_wasm_now_us() / 1000u);
+#else
   *out_ms = fr_host_millis;
+#endif
   return FR_OK;
 }
 
@@ -311,7 +357,11 @@ fr_err_t fr_platform_micros(uint32_t *out_us) {
     return FR_ERR_INVALID;
   }
 
+#ifdef FR_HOST_WASM
+  *out_us = (uint32_t)fr_wasm_now_us();
+#else
   *out_us = fr_host_millis * 1000u + fr_host_micros_remainder;
+#endif
   return FR_OK;
 }
 
@@ -373,7 +423,13 @@ fr_err_t fr_platform_adc_read(uint16_t pin, uint16_t *out_value) {
 }
 
 fr_err_t fr_platform_poll_interrupt(fr_runtime_t *runtime) {
+#ifdef FR_HOST_WASM
+  if (runtime != NULL && fr_wasm_interrupt_requested() != 0u) {
+    fr_runtime_interrupt(runtime);
+  }
+#else
   (void)runtime;
+#endif
   return FR_OK;
 }
 
@@ -3147,12 +3203,19 @@ void fr_host_capture_text(char *out, uint16_t cap) {
 /* Host read blocks on fgets with no poll loop, so there is no idle window in
  * which to service events. The host keeps the handler only for a test that
  * runs it (fr_host_debug_run_idle). */
+#ifdef FR_HOST_TEST_HELPERS
 static fr_platform_idle_fn fr_host_idle_handler;
 static void *fr_host_idle_ctx;
+#endif
 
 void fr_platform_set_idle_handler(fr_platform_idle_fn handler, void *ctx) {
+#ifdef FR_HOST_TEST_HELPERS
   fr_host_idle_handler = handler;
   fr_host_idle_ctx = ctx;
+#else
+  (void)handler;
+  (void)ctx;
+#endif
 }
 
 #ifdef FR_HOST_TEST_HELPERS
@@ -3204,10 +3267,18 @@ static fr_err_t fr_host_read_line(char *line, uint16_t cap,
       fr_host_skip_lf = byte == '\r';
       break;
     }
-    if (interruptible && byte == 3) {
-      fr_host_skip_lf = true;
+    if (byte == 3) {
+      if (interruptible) {
+        fr_host_skip_lf = true;
+        line[0] = '\0';
+        return FR_ERR_INTERRUPTED;
+      }
+#ifdef FR_HOST_WASM
+      used = 0;
+      overlong = false;
       line[0] = '\0';
-      return FR_ERR_INTERRUPTED;
+      continue;
+#endif
     }
     if (overlong) {
       continue;
@@ -4102,7 +4173,11 @@ fr_err_t fr_platform_event_gpio_install(fr_event_kind_t kind, uint16_t pin,
   (void)pin;
   (void)binding_index;
   (void)generation;
+#ifdef FR_HOST_WASM
+  return FR_ERR_UNSUPPORTED;
+#else
   return FR_OK;
+#endif
 }
 
 fr_err_t fr_platform_event_gpio_remove(uint16_t pin) {
@@ -4131,7 +4206,11 @@ fr_err_t fr_platform_event_timer_install(fr_event_kind_t kind, uint32_t ms,
   (void)ms;
   (void)binding_index;
   (void)generation;
+#ifdef FR_HOST_WASM
+  return FR_ERR_UNSUPPORTED;
+#else
   return FR_OK;
+#endif
 }
 
 fr_err_t fr_platform_event_timer_remove(uint16_t binding_index) {
@@ -4631,10 +4710,17 @@ fr_err_t fr_platform_event_wifi_install(fr_event_kind_t kind,
     return FR_ERR_INVALID;
   }
   i = fr_host_wifi_slot_index(kind);
+#ifdef FR_HOST_WASM
+  (void)i;
+  (void)binding_index;
+  (void)generation;
+  return FR_ERR_UNSUPPORTED;
+#else
   fr_host_wifi_slots[i].binding_index = binding_index;
   fr_host_wifi_slots[i].generation = generation;
   fr_host_wifi_slots[i].active = true;
   return FR_OK;
+#endif
 }
 
 fr_err_t fr_platform_event_wifi_remove(uint16_t binding_index) {
@@ -4817,9 +4903,11 @@ void fr_host_net_reset(void) {
  * arm/re-arm/feed paths. sleep records the args from the most recent
  * sleep.deep: call and the pending GPIO config so D19's tests can read
  * what was passed. */
+#ifdef FR_HOST_TEST_HELPERS
 static uint32_t fr_host_sleep_captured_ms;
 static uint16_t fr_host_sleep_pending_pin;
 static uint16_t fr_host_sleep_pending_level;
+#endif
 static bool fr_host_sleep_pending;
 
 /* RTC-capable wake pins on ESP32; ext0 wake accepts these only
@@ -4862,7 +4950,9 @@ fr_err_t fr_platform_sleep_deep(uint32_t ms) {
   if (ms == 0 && !fr_host_sleep_pending) {
     return FR_ERR_INVALID;
   }
+#ifdef FR_HOST_TEST_HELPERS
   fr_host_sleep_captured_ms = ms;
+#endif
   /* The pending config is consumed by this call; user must re-configure
    * after the simulated cold-boot (D12). Captures of pin/level stay
    * readable so D19 can assert what was used. */
@@ -4878,8 +4968,10 @@ fr_err_t fr_platform_sleep_wake_on_gpio(uint16_t pin, uint16_t level) {
     return FR_ERR_INVALID;
   }
   fr_host_sleep_pending = true;
+#ifdef FR_HOST_TEST_HELPERS
   fr_host_sleep_pending_pin = pin;
   fr_host_sleep_pending_level = level;
+#endif
   return FR_OK;
 }
 
