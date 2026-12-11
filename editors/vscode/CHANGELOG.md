@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.5 — 2026-12-10
+
+### Changed
+
+- **The grammar highlights bitwise and shift operators.** Frothy v0.1.24 adds
+  `&`, `|`, `^`, `~`, `<<`, and `>>`, and the editor now colors them as
+  operators.
+
 ## 0.5.4 — 2026-10-21
 
 ### Changed

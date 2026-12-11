@@ -200,7 +200,7 @@ Board notes:
 | --- | --- |
 | **Browser editor** | [app.frothy.dev/editor](https://app.frothy.dev/editor) connects over Web Serial with Run Line/File, Plot, live Controls, and local agent audition. |
 | **Terminal and any editor** | Edit `.fr` files locally, send them with `frothy send`, and use `frothy connect` or any `115200 8N1` serial monitor (`screen`, `tio`). |
-| **VS Code extension** | Install **Frothy** (publisher `NikolaiKozak`), or build version `0.5.4` from source with `make vsix` and install `editors/vscode/frothy-0.5.4.vsix`. |
+| **VS Code extension** | Install **Frothy** (publisher `NikolaiKozak`), or build version `0.5.5` from source with `make vsix` and install `editors/vscode/frothy-0.5.5.vsix`. |
 
 ## Build firmware from source
 

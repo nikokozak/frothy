@@ -4,7 +4,7 @@ All notable changes to Frothy are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are the `vX.Y.Z` git
 tags described in the "Releasing" section of CONTRIBUTING.md.
 
-## [Unreleased]
+## [0.1.24] - 2026-12-10
 
 **Upgrade from v0.1.23.** This version changes the instruction format to 3 and
 changes the profile hash of every profile. A board with a v0.1.23 saved image
